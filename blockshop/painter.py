@@ -23,8 +23,7 @@ class PaintCanvas(tk.Frame):
         size = GRID * cell
         self.canvas = tk.Canvas(
             self, width=size, height=size, bg=theme.CHECKER_A,
-            highlightthickness=2, highlightbackground=theme.PANEL_EDGE,
-            cursor="crosshair",
+            highlightthickness=0, cursor="crosshair",
         )
         self.canvas.pack()
 
@@ -63,7 +62,9 @@ class PaintCanvas(tk.Frame):
         self._cursor_inner = self.canvas.create_rectangle(
             0, 0, cell, cell, outline="#ffffff", width=1
         )
-        # 5. shape preview for the line and box tools
+        # 5. rounded corners and a hairline, to match the rest of the shop
+        self._round_off(size, radius=10)
+        # 6. shape preview for the line and box tools
         self._preview = None
         self.cursor = (0, 0)
         self.set_cursor(0, 0)
@@ -73,6 +74,29 @@ class PaintCanvas(tk.Frame):
         self.canvas.bind("<ButtonRelease-1>", self._release)
         self.canvas.bind("<Motion>", self._hover)
         self.canvas.bind("<Leave>", lambda _e: self._hover_out())
+
+    def _round_off(self, size, radius=10):
+        """tkinter canvases are square, so paint the corners out by hand."""
+        import math
+
+        bg = theme.PAPER
+        for corner in ("nw", "ne", "se", "sw"):
+            cx = radius if "w" in corner else size - radius
+            cy = radius if "n" in corner else size - radius
+            start = {"nw": 180, "ne": 270, "se": 0, "sw": 90}[corner]
+            points = []
+            for step in range(13):
+                angle = math.radians(start + 90 * step / 12)
+                points.extend((cx + radius * math.cos(angle),
+                               cy + radius * math.sin(angle)))
+            box_x = 0 if "w" in corner else size
+            box_y = 0 if "n" in corner else size
+            points.extend((box_x, box_y))
+            self.canvas.create_polygon(points, fill=bg, outline=bg, width=2)
+        self.canvas.create_polygon(
+            theme.round_points(1, 1, size - 1, size - 1, radius),
+            fill="", outline=theme.PANEL_EDGE, width=2,
+        )
 
     # -- geometry ---------------------------------------------------------
     def cell_at(self, event):

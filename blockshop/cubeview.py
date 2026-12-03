@@ -10,7 +10,7 @@ from . import cube, theme
 class CubeView(tk.Frame):
     """Draws the block as real squares, so it is pixel-for-pixel honest."""
 
-    def __init__(self, master, block, size=300):
+    def __init__(self, master, block, size=310, spin_on_start=True):
         super().__init__(master, bg=theme.PANEL, highlightthickness=1,
                          highlightbackground=theme.PANEL_EDGE)
         self.block = block
@@ -19,16 +19,18 @@ class CubeView(tk.Frame):
         self.pitch = cube.DEFAULT_PITCH
         self.zoom = 1.0
 
-        theme.heading(self, "The block").pack(fill="x", padx=10, pady=(8, 4))
+        theme.heading(self, "THE BLOCK").pack(fill="x", padx=16, pady=(12, 6))
 
-        self.canvas = tk.Canvas(self, width=size, height=size,
-                                bg=theme.CANVAS_DARK, highlightthickness=0,
-                                cursor="fleur")
-        self.canvas.pack(padx=10)
+        self.canvas = tk.Canvas(self, width=size, height=size, bg=theme.PANEL,
+                                highlightthickness=0, cursor="fleur")
+        self.canvas.pack(padx=16)
 
-        # A soft patch under the block so it does not float in nothing.
-        self.canvas.create_oval(size * 0.18, size * 0.80, size * 0.82,
-                                size * 0.93, fill="#171b23", outline="")
+        # A rounded dark plate, the way the web version looks.
+        theme.round_rect(self.canvas, 0, 0, size, size, radius=theme.RADIUS,
+                         fill=theme.CANVAS_DARK, outline="")
+        # a soft patch underneath so the block is not floating in nothing
+        self.canvas.create_oval(size * .20, size * .79, size * .80, size * .91,
+                                fill="#171b23", outline="")
 
         self._pool = []
         self._fills = []
@@ -37,18 +39,20 @@ class CubeView(tk.Frame):
         self._pending = None
         self._dragging = False
         self._last = (0, 0)
-        self._spinning = False
+        self._spinning = bool(spin_on_start)
         self._spin_job = None
 
-        hint = tk.Label(self, text="drag to turn it · scroll to zoom",
-                        font=theme.F_SMALL, bg=theme.PANEL, fg=theme.INK_SOFT)
-        hint.pack(pady=(4, 0))
+        tk.Label(self, text="drag to turn it  ·  scroll to zoom",
+                 font=theme.F_SMALL, bg=theme.PANEL,
+                 fg=theme.INK_SOFT).pack(pady=(6, 0))
 
         controls = tk.Frame(self, bg=theme.PANEL)
-        controls.pack(pady=(4, 9))
-        theme.button(controls, "Straighten up", self.reset_view).pack(side="left", padx=3)
-        self.spin_button = theme.button(controls, "Spin it", self.toggle_spin)
-        self.spin_button.pack(side="left", padx=3)
+        controls.pack(pady=(7, 12))
+        theme.Chip(controls, "Straighten up", self.reset_view).pack(side="left", padx=4)
+        self.spin_chip = theme.Chip(
+            controls, "Stop spinning" if self._spinning else "Spin it",
+            self.toggle_spin)
+        self.spin_chip.pack(side="left", padx=4)
 
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)
@@ -57,11 +61,15 @@ class CubeView(tk.Frame):
         self.canvas.bind("<Button-5>", lambda _e: self._zoom(1 / 1.1))
 
         self.redraw()
+        if self._spinning:
+            self._spin_tick()
 
     # -- camera -----------------------------------------------------------
     def _press(self, event):
         self._dragging = True
         self._last = (event.x, event.y)
+        if self._spinning:          # taking hold of it stops the spin
+            self.toggle_spin()
 
     def _drag(self, event):
         if not self._dragging:
@@ -89,13 +97,15 @@ class CubeView(tk.Frame):
 
     def nudge(self, dyaw, dpitch):
         """Used by the controller's right stick."""
+        if self._spinning:
+            self.toggle_spin()
         self.yaw = (self.yaw + dyaw) % 360
         self.pitch = max(-89.0, min(89.0, self.pitch + dpitch))
         self.request_redraw(coarse=True)
 
     def toggle_spin(self):
         self._spinning = not self._spinning
-        self.spin_button.config(text="Stop spinning" if self._spinning else "Spin it")
+        self.spin_chip.set_text("Stop spinning" if self._spinning else "Spin it")
         if self._spinning:
             self._spin_tick()
         elif self._spin_job is not None:
@@ -106,13 +116,12 @@ class CubeView(tk.Frame):
     def _spin_tick(self):
         if not self._spinning:
             return
-        self.yaw = (self.yaw + 2.0) % 360
+        self.yaw = (self.yaw + 1.6) % 360
         self.redraw(step=2)
         self._spin_job = self.after(45, self._spin_tick)
 
     # -- drawing ----------------------------------------------------------
     def request_redraw(self, coarse=False):
-        """Never redraw more than about 25 times a second."""
         if self._pending is not None:
             return
         delay = 16 if coarse else 40
@@ -129,10 +138,10 @@ class CubeView(tk.Frame):
     def redraw(self, step=1):
         if self._dragging and step == 1:
             step = 3
-        scale = self.size * 0.40 * self.zoom
+        scale = self.size * 0.38 * self.zoom
         centre = self.size / 2
         quads = cube.project_quads(
-            self.block, self.yaw, self.pitch, scale, centre, centre * 0.96, step
+            self.block, self.yaw, self.pitch, scale, centre, centre * 0.95, step
         )
         canvas = self.canvas
         for index, (coords, fill) in enumerate(quads):

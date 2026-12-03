@@ -1,7 +1,8 @@
-"""The row of six little faces under the canvas - preview and selector in one.
+"""The row of six little sides - preview and selector in one.
 
-Clicking a face links or unlinks it. Every linked face gets whatever you paint,
-which is how one drawing covers the four sides of a grass-style block.
+Clicking a side paints it; right-clicking links it. Everything you paint
+lands on every linked side, which is how one drawing covers the four sides
+of a grass-style block.
 """
 
 from __future__ import annotations
@@ -11,65 +12,67 @@ import tkinter as tk
 from . import theme
 from .model import FACE_LABEL, GRID, STRIP_ORDER
 
+CELL = 4
+PAD = 6
+
 
 class FaceStrip(tk.Frame):
-    def __init__(self, master, cell=5, on_click=None):
+    def __init__(self, master, cell=CELL, on_click=None):
         super().__init__(master, bg=theme.PANEL, highlightthickness=1,
                          highlightbackground=theme.PANEL_EDGE)
         self.cell = cell
         self.on_click = on_click
         self._pixel_ids = {}
-        self._wrappers = {}
+        self._frames = {}
         self._labels = {}
         self._tags = {}
 
         header = tk.Frame(self, bg=theme.PANEL)
-        header.pack(fill="x", padx=10, pady=(7, 0))
-        theme.heading(header, "All six sides").pack(side="left")
+        header.pack(fill="x", padx=16, pady=(10, 0))
+        theme.heading(header, "ALL SIX SIDES").pack(side="left")
         tk.Label(
             header,
-            text="click a side to link it · everything you paint goes to every linked side",
+            text="click a side to paint it  ·  right-click to link it  ·  "
+                 "everything you paint goes to every linked side",
             font=theme.F_SMALL, bg=theme.PANEL, fg=theme.INK_SOFT,
-        ).pack(side="left", padx=8)
+        ).pack(side="left", padx=10)
 
         row = tk.Frame(self, bg=theme.PANEL)
-        row.pack(padx=10, pady=8)
+        row.pack(padx=16, pady=(8, 10))
 
-        size = GRID * cell
+        art = GRID * cell
+        box = art + PAD * 2
+
         for key in STRIP_ORDER:
             column = tk.Frame(row, bg=theme.PANEL)
-            column.pack(side="left", padx=7)
+            column.pack(side="left", padx=8)
 
-            wrapper = tk.Frame(column, bg=theme.PANEL_EDGE, padx=3, pady=3)
-            wrapper.pack()
-            self._wrappers[key] = wrapper
-
-            canvas = tk.Canvas(wrapper, width=size, height=size,
-                               highlightthickness=0, bg=theme.CHECKER_A,
-                               cursor="hand2")
+            canvas = tk.Canvas(column, width=box, height=box, bg=theme.PANEL,
+                               highlightthickness=0, cursor="hand2")
             canvas.pack()
-            for y in range(GRID):
-                for x in range(GRID):
-                    if (x + y) % 2:
-                        canvas.create_rectangle(
-                            x * cell, y * cell, (x + 1) * cell, (y + 1) * cell,
-                            fill=theme.CHECKER_B, outline="",
-                        )
+
+            frame = theme.round_rect(canvas, 1, 1, box - 1, box - 1, radius=10,
+                                     fill=theme.PAPER, outline=theme.PANEL_EDGE,
+                                     width=2)
+            self._frames[key] = (canvas, frame)
+
             ids = []
             for y in range(GRID):
                 for x in range(GRID):
+                    shade = theme.CHECKER_A if (x + y) % 2 == 0 else theme.CHECKER_B
                     ids.append(canvas.create_rectangle(
-                        x * cell, y * cell, (x + 1) * cell, (y + 1) * cell,
-                        fill="", outline="",
+                        PAD + x * cell, PAD + y * cell,
+                        PAD + (x + 1) * cell, PAD + (y + 1) * cell,
+                        fill=shade, outline="",
                     ))
             self._pixel_ids[key] = (canvas, ids)
 
             label = tk.Label(column, text=FACE_LABEL[key], font=theme.F_SMALL,
-                             bg=theme.PANEL, fg=theme.INK)
-            label.pack(pady=(3, 0))
+                             bg=theme.PANEL, fg=theme.INK_SOFT)
+            label.pack(pady=(4, 0))
             self._labels[key] = label
 
-            tag = tk.Label(column, text=" ", font=(theme.FONT, 8, "bold"),
+            tag = tk.Label(column, text=" ", font=theme.F_TINY,
                            bg=theme.PANEL, fg=theme.SELECT)
             tag.pack()
             self._tags[key] = tag
@@ -82,7 +85,7 @@ class FaceStrip(tk.Frame):
             self.on_click(key)
 
     def bind_face(self, key, sequence, handler):
-        """Let the app add its own click handling, e.g. right-click to link."""
+        """Let the app add its own handling, such as right-click to link."""
         canvas, _ids = self._pixel_ids[key]
         canvas.bind(sequence, handler)
         self._labels[key].bind(sequence, handler)
@@ -90,12 +93,16 @@ class FaceStrip(tk.Frame):
     # -- drawing ----------------------------------------------------------
     def set_pixel(self, key, x, y, color):
         canvas, ids = self._pixel_ids[key]
-        canvas.itemconfig(ids[y * GRID + x], fill=color or "")
+        shade = theme.CHECKER_A if (x + y) % 2 == 0 else theme.CHECKER_B
+        canvas.itemconfig(ids[y * GRID + x], fill=color or shade)
 
     def refresh_face(self, key, face):
         canvas, ids = self._pixel_ids[key]
         for index, color in enumerate(face.pixels):
-            canvas.itemconfig(ids[index], fill=color or "")
+            if color is None:
+                x, y = index % GRID, index // GRID
+                color = theme.CHECKER_A if (x + y) % 2 == 0 else theme.CHECKER_B
+            canvas.itemconfig(ids[index], fill=color)
 
     def refresh_all(self, block):
         for key in STRIP_ORDER:
@@ -103,14 +110,16 @@ class FaceStrip(tk.Frame):
 
     def set_selection(self, selected, primary):
         for key in STRIP_ORDER:
+            canvas, frame = self._frames[key]
             if key == primary:
-                edge, tag, color = theme.PRIMARY_RING, "painting", theme.ACCENT
+                edge, tag, colour, width = theme.INK, "painting", theme.INK, 3
             elif key in selected:
-                edge, tag, color = theme.SELECT, "linked", theme.SELECT
+                edge, tag, colour, width = theme.SELECT, "linked", theme.SELECT, 3
             else:
-                edge, tag, color = theme.PANEL_EDGE, " ", theme.INK_SOFT
-            self._wrappers[key].config(bg=edge)
-            self._tags[key].config(text=tag, fg=color)
+                edge, tag, colour, width = theme.PANEL_EDGE, " ", theme.INK_SOFT, 2
+            canvas.itemconfig(frame, outline=edge, width=width)
+            self._tags[key].config(text=tag, fg=colour)
             self._labels[key].config(
-                font=(theme.FONT, 9, "bold") if key == primary else theme.F_SMALL
+                fg=theme.INK if key == primary else theme.INK_SOFT,
+                font=(theme.FONT, 9, "bold") if key == primary else theme.F_SMALL,
             )
