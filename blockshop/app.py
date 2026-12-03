@@ -29,15 +29,20 @@ from .palette import PaletteBar
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCKS_DIR = os.path.join(PROJECT_DIR, "blocks")
 
-TOOLS = (
+# The four Jack reaches for are always out; the shape tools live under "More".
+BASIC_TOOLS = (
     ("pencil", "Pencil", "p"),
     ("eraser", "Rub out", "e"),
     ("fill", "Fill", "f"),
     ("pick", "Pick colour", "i"),
+)
+EXTRA_TOOLS = (
     ("line", "Line", "l"),
     ("box", "Box", "b"),
     ("boxfill", "Solid box", "n"),
 )
+TOOLS = BASIC_TOOLS + EXTRA_TOOLS
+EXTRA_KEYS = tuple(key for key, _label, _hotkey in EXTRA_TOOLS)
 
 
 class BlockShop:
@@ -199,16 +204,32 @@ class BlockShop:
         left = theme.panel(self.root)
         left.grid(row=1, column=0, sticky="ns", padx=(14, 7), pady=4)
 
-        theme.heading(left, "TOOLS").pack(fill="x", padx=10, pady=(8, 4))
+        theme.heading(left, "TOOLS").pack(fill="x", padx=14, pady=(12, 5))
         tools = tk.Frame(left, bg=theme.PANEL)
-        tools.pack(padx=10)
-        for index, (key, label, hotkey) in enumerate(TOOLS):
+        tools.pack(padx=14)
+        self._tools_frame = tools
+        for index, (key, label, hotkey) in enumerate(BASIC_TOOLS):
             chip = theme.Chip(
                 tools, "%s  %s" % (label, hotkey),
                 lambda k=key: self.choose_tool(k), min_width=132,
             )
             chip.grid(row=index // 2, column=index % 2, padx=3, pady=3)
             self._tool_buttons[key] = chip
+
+        self.more_chip = theme.Chip(tools, "More\u2026", self.toggle_more,
+                                    min_width=132)
+        self.more_chip.grid(row=2, column=0, padx=3, pady=3)
+
+        # built now, shown only when More is pressed
+        self.extra_tools = tk.Frame(left, bg=theme.PANEL)
+        for index, (key, label, hotkey) in enumerate(EXTRA_TOOLS):
+            chip = theme.Chip(
+                self.extra_tools, "%s  %s" % (label, hotkey),
+                lambda k=key: self.choose_tool(k), min_width=132,
+            )
+            chip.grid(row=index // 2, column=index % 2, padx=3, pady=3)
+            self._tool_buttons[key] = chip
+        self._more_open = False
 
         options = tk.Frame(left, bg=theme.PANEL)
         options.pack(padx=14, pady=(12, 2))
@@ -371,7 +392,21 @@ class BlockShop:
         self.update_title()
 
     # ------------------------------------------------------------ painting
+    def toggle_more(self, open_it=None):
+        """Show or hide the shape tools."""
+        want = (not self._more_open) if open_it is None else bool(open_it)
+        if want == self._more_open:
+            return
+        self._more_open = want
+        self.more_chip.set_on(want)
+        if want:
+            self.extra_tools.pack(padx=14, pady=(0, 2), after=self._tools_frame)
+        else:
+            self.extra_tools.pack_forget()
+
     def choose_tool(self, key):
+        if key in EXTRA_KEYS:
+            self.toggle_more(True)   # a hotkey can reach a hidden tool
         self.tool = key
         for name, chip in self._tool_buttons.items():
             chip.set_on(name == key)
@@ -1251,9 +1286,11 @@ PAINTING
   Rub out (e)      make squares see-through
   Fill (f)         flood an area with the colour
   Pick colour (i)  copy a colour that is already there
+  The three shape tools sit behind the "More" button:
   Line (l)         drag for a straight line
   Box (b)          drag for an outline
   Solid box (n)    drag for a filled rectangle
+  Their keyboard letters still work, and open the drawer for you.
 
   [ and ]  step through the colours
   g        hide or show the grid
