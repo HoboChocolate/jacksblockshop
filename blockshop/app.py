@@ -29,15 +29,20 @@ from .palette import PaletteBar
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLOCKS_DIR = os.path.join(PROJECT_DIR, "blocks")
 
-TOOLS = (
+# The four Jack reaches for are always out; the shape tools live under "More".
+BASIC_TOOLS = (
     ("pencil", "Pencil", "p"),
     ("eraser", "Rub out", "e"),
     ("fill", "Fill", "f"),
     ("pick", "Pick colour", "i"),
+)
+EXTRA_TOOLS = (
     ("line", "Line", "l"),
     ("box", "Box", "b"),
     ("boxfill", "Solid box", "n"),
 )
+TOOLS = BASIC_TOOLS + EXTRA_TOOLS
+EXTRA_KEYS = tuple(key for key, _label, _hotkey in EXTRA_TOOLS)
 
 
 class BlockShop:
@@ -53,6 +58,7 @@ class BlockShop:
         self.stroke_start = (0, 0)
         self.last_cell = (0, 0)
         self._tool_buttons = {}
+        self._toggle_chips = {}
         self.pad_capture = None
 
         self.mirror_x = tk.BooleanVar(value=False)
@@ -60,9 +66,11 @@ class BlockShop:
         self.show_grid = tk.BooleanVar(value=True)
         self.controller_on = tk.BooleanVar(value=use_controller)
 
+        theme.pick_fonts()
+        self._style_ttk()
         root.title(APP_NAME)
         root.configure(bg=theme.PAPER)
-        root.minsize(1120, 760)
+        root.minsize(1120, 740)
 
         self._build_menu()
         self._build_header()
@@ -87,6 +95,26 @@ class BlockShop:
             self.load_file(open_path)
 
     # ------------------------------------------------------------------ UI
+    def _style_ttk(self):
+        """Drag the few ttk widgets we use into the same colour scheme."""
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        for widget in ("TCombobox", "TSpinbox"):
+            style.configure(
+                widget,
+                fieldbackground=theme.PAPER, background=theme.PANEL,
+                foreground=theme.INK, arrowcolor=theme.INK_SOFT,
+                bordercolor=theme.PANEL_EDGE, lightcolor=theme.PANEL_EDGE,
+                darkcolor=theme.PANEL_EDGE, relief="flat",
+            )
+        style.map("TCombobox",
+                  fieldbackground=[("readonly", theme.PAPER)],
+                  foreground=[("readonly", theme.INK)],
+                  bordercolor=[("focus", theme.FOIL_DEEP)])
+
     def _build_menu(self):
         bar = tk.Menu(self.root)
 
@@ -115,11 +143,14 @@ class BlockShop:
         edit_menu.add_command(label="Flood this side with the colour", command=self.fill_face)
         edit_menu.add_command(label="Copy this side onto the linked ones", command=self.copy_to_linked)
         edit_menu.add_separator()
-        edit_menu.add_checkbutton(label="Mirror left and right", variable=self.mirror_x)
-        edit_menu.add_checkbutton(label="Mirror top and bottom", variable=self.mirror_y)
+        edit_menu.add_checkbutton(label="Mirror left and right",
+                                  variable=self.mirror_x, command=self.sync_toggles)
+        edit_menu.add_checkbutton(label="Mirror top and bottom",
+                                  variable=self.mirror_y, command=self.sync_toggles)
         edit_menu.add_checkbutton(
             label="Show the grid", variable=self.show_grid,
-            command=lambda: self.canvas.show_grid(self.show_grid.get()),
+            command=lambda: (self.canvas.show_grid(self.show_grid.get()),
+                             self.sync_toggles()),
         )
         bar.add_cascade(label="Edit", menu=edit_menu)
 
@@ -151,14 +182,14 @@ class BlockShop:
         tk.Label(titles, text=APP_NAME, font=theme.F_TITLE, bg=theme.PAPER,
                  fg=theme.INK).pack(side="left")
         tk.Label(titles, text=APP_SUBTITLE, font=theme.F_SUB, bg=theme.PAPER,
-                 fg=theme.ACCENT).pack(side="left", padx=(8, 0), pady=(10, 0))
+                 fg=theme.FOIL_DEEP).pack(side="left", padx=(8, 0), pady=(10, 0))
 
         name_box = tk.Frame(header, bg=theme.PAPER)
         name_box.pack(side="right")
         tk.Label(name_box, text="Block name", font=theme.F_SMALL, bg=theme.PAPER,
                  fg=theme.INK_SOFT).pack(anchor="e")
         self.name_entry = tk.Entry(name_box, font=(theme.FONT, 12), width=22,
-                                   relief="flat", bg="#ffffff", fg=theme.INK,
+                                   relief="flat", bg=theme.PAPER, fg=theme.INK,
                                    highlightthickness=1,
                                    highlightbackground=theme.PANEL_EDGE)
         self.name_entry.pack()
@@ -173,35 +204,43 @@ class BlockShop:
         left = theme.panel(self.root)
         left.grid(row=1, column=0, sticky="ns", padx=(14, 7), pady=4)
 
-        theme.heading(left, "Tools").pack(fill="x", padx=10, pady=(8, 4))
+        theme.heading(left, "TOOLS").pack(fill="x", padx=14, pady=(12, 5))
         tools = tk.Frame(left, bg=theme.PANEL)
-        tools.pack(padx=10)
-        for index, (key, label, hotkey) in enumerate(TOOLS):
-            button = theme.button(
-                tools, "%s  (%s)" % (label, hotkey),
-                lambda k=key: self.choose_tool(k), width=14, anchor="w",
+        tools.pack(padx=14)
+        self._tools_frame = tools
+        for index, (key, label, hotkey) in enumerate(BASIC_TOOLS):
+            chip = theme.Chip(
+                tools, "%s  %s" % (label, hotkey),
+                lambda k=key: self.choose_tool(k), min_width=132,
             )
-            button.grid(row=index // 2, column=index % 2, padx=2, pady=2, sticky="ew")
-            self._tool_buttons[key] = button
+            chip.grid(row=index // 2, column=index % 2, padx=3, pady=3)
+            self._tool_buttons[key] = chip
+
+        self.more_chip = theme.Chip(tools, "More\u2026", self.toggle_more,
+                                    min_width=132)
+        self.more_chip.grid(row=2, column=0, padx=3, pady=3)
+
+        # built now, shown only when More is pressed
+        self.extra_tools = tk.Frame(left, bg=theme.PANEL)
+        for index, (key, label, hotkey) in enumerate(EXTRA_TOOLS):
+            chip = theme.Chip(
+                self.extra_tools, "%s  %s" % (label, hotkey),
+                lambda k=key: self.choose_tool(k), min_width=132,
+            )
+            chip.grid(row=index // 2, column=index % 2, padx=3, pady=3)
+            self._tool_buttons[key] = chip
+        self._more_open = False
 
         options = tk.Frame(left, bg=theme.PANEL)
-        options.pack(fill="x", padx=10, pady=(10, 2))
-        for text, variable in (
-            ("Mirror left/right", self.mirror_x),
-            ("Mirror top/bottom", self.mirror_y),
-        ):
-            tk.Checkbutton(
-                options, text=text, variable=variable, font=theme.F_BODY,
-                bg=theme.PANEL, fg=theme.INK, activebackground=theme.PANEL,
-                selectcolor="#ffffff", anchor="w", highlightthickness=0,
-            ).pack(fill="x")
-        tk.Checkbutton(
-            options, text="Show the grid", variable=self.show_grid,
-            command=lambda: self.canvas.show_grid(self.show_grid.get()),
-            font=theme.F_BODY, bg=theme.PANEL, fg=theme.INK,
-            activebackground=theme.PANEL, selectcolor="#ffffff", anchor="w",
-            highlightthickness=0,
-        ).pack(fill="x")
+        options.pack(padx=14, pady=(12, 2))
+        self._toggle_chip(options, "Mirror left/right", self.mirror_x).grid(
+            row=0, column=0, padx=3, pady=3)
+        self._toggle_chip(options, "Mirror top/bottom", self.mirror_y).grid(
+            row=0, column=1, padx=3, pady=3)
+        self._toggle_chip(
+            options, "Show the grid", self.show_grid,
+            after=lambda: self.canvas.show_grid(self.show_grid.get()),
+        ).grid(row=1, column=0, padx=3, pady=3)
 
         self.palette = PaletteBar(left, on_pick=lambda _c: None)
         self.palette.pack(fill="x", pady=(6, 8))
@@ -215,7 +254,7 @@ class BlockShop:
         self.face_label.pack(pady=(2, 6))
 
         self.canvas = PaintCanvas(
-            centre, cell=27, on_press=self.on_press, on_drag=self.on_drag,
+            centre, cell=25, on_press=self.on_press, on_drag=self.on_drag,
             on_release=self.on_release, on_hover=self.on_hover,
         )
         self.canvas.pack()
@@ -232,17 +271,18 @@ class BlockShop:
             theme.button(presets, label, lambda k=keys: self.apply_preset(k)).pack(
                 side="left", padx=2
             )
-        theme.button(centre, "Copy this side onto the linked ones",
-                     self.copy_to_linked).pack(pady=(8, 0))
+        theme.Chip(centre, "Copy this side onto the linked ones",
+                   self.copy_to_linked).pack(pady=(10, 0))
 
         # ---- right: the 3-D block
         right = tk.Frame(self.root, bg=theme.PAPER)
         right.grid(row=1, column=2, sticky="n", padx=(7, 14), pady=4)
-        self.cube = CubeView(right, self.block, size=310)
+        self.cube = CubeView(right, self.block, size=296)
         self.cube.pack()
-        theme.button(right, "Put it in Minecraft...", self.export_pack,
-                     kind="accent").pack(fill="x", pady=(10, 4))
-        theme.button(right, "Block details...", self.edit_attributes).pack(fill="x")
+        theme.Chip(right, "Put it in Minecraft\u2026", self.export_pack,
+                   kind="solid", min_width=310).pack(pady=(12, 6))
+        theme.Chip(right, "Block details\u2026", self.edit_attributes,
+                   min_width=310).pack()
 
     def _build_strip(self):
         self.strip = FaceStrip(self.root, cell=5, on_click=self.strip_clicked)
@@ -295,9 +335,34 @@ class BlockShop:
             root.bind("<KeyPress-%s>" % name, guard(lambda a=dx, b=dy: self.move_cursor(a, b)))
         root.bind("<space>", guard(self._paint_at_cursor))
 
+    def _toggle_chip(self, parent, text, variable, after=None, width=132):
+        """A chip that stays pressed in, standing in for a checkbox."""
+        chip = theme.Chip(parent, text, None, min_width=width)
+
+        def flip():
+            variable.set(not variable.get())
+            chip.set_on(variable.get())
+            if after:
+                after()
+
+        chip.command = flip
+        chip.set_on(variable.get())
+        self._toggle_chips[text] = chip
+        return chip
+
     def _toggle_grid(self):
         self.show_grid.set(not self.show_grid.get())
         self.canvas.show_grid(self.show_grid.get())
+        self.sync_toggles()
+
+    def sync_toggles(self):
+        """The menu and the keyboard can flip these too."""
+        for text, variable in (("Mirror left/right", self.mirror_x),
+                               ("Mirror top/bottom", self.mirror_y),
+                               ("Show the grid", self.show_grid)):
+            chip = self._toggle_chips.get(text)
+            if chip is not None:
+                chip.set_on(variable.get())
 
     def _paint_at_cursor(self):
         x, y = self.canvas.cursor
@@ -327,14 +392,24 @@ class BlockShop:
         self.update_title()
 
     # ------------------------------------------------------------ painting
+    def toggle_more(self, open_it=None):
+        """Show or hide the shape tools."""
+        want = (not self._more_open) if open_it is None else bool(open_it)
+        if want == self._more_open:
+            return
+        self._more_open = want
+        self.more_chip.set_on(want)
+        if want:
+            self.extra_tools.pack(padx=14, pady=(0, 2), after=self._tools_frame)
+        else:
+            self.extra_tools.pack_forget()
+
     def choose_tool(self, key):
+        if key in EXTRA_KEYS:
+            self.toggle_more(True)   # a hotkey can reach a hidden tool
         self.tool = key
-        for name, button in self._tool_buttons.items():
-            chosen = name == key
-            button.config(
-                bg=theme.ACCENT if chosen else "#ffffff",
-                fg="#ffffff" if chosen else theme.INK,
-            )
+        for name, chip in self._tool_buttons.items():
+            chip.set_on(name == key)
         label = dict((k, l) for k, l, _h in TOOLS)[key]
         self.say("%s selected." % label)
 
@@ -809,7 +884,7 @@ class AttributesDialog(Dialog):
                                                     sticky="w", pady=5, padx=(0, 10))
 
         row(0, "Show-off name")
-        self.display = tk.Entry(form, font=theme.F_BODY, width=32, bg="#ffffff",
+        self.display = tk.Entry(form, font=theme.F_BODY, width=32, bg=theme.PAPER,
                                 relief="flat", highlightthickness=1,
                                 highlightbackground=theme.PANEL_EDGE)
         self.display.insert(0, attributes.get("display_name", ""))
@@ -835,12 +910,12 @@ class AttributesDialog(Dialog):
         self.see_through = tk.BooleanVar(value=bool(attributes.get("see_through")))
         tk.Checkbutton(form, text="Has see-through bits", variable=self.see_through,
                        font=theme.F_BODY, bg=theme.PAPER, fg=theme.INK,
-                       activebackground=theme.PAPER, selectcolor="#ffffff",
+                       activebackground=theme.PAPER, selectcolor=theme.PAPER,
                        highlightthickness=0).grid(row=3, column=1, sticky="w", pady=4)
 
         row(4, "Notes")
         self.notes = tk.Text(form, width=36, height=4, font=theme.F_BODY,
-                             bg="#ffffff", relief="flat", highlightthickness=1,
+                             bg=theme.PAPER, relief="flat", highlightthickness=1,
                              highlightbackground=theme.PANEL_EDGE, wrap="word")
         self.notes.insert("1.0", attributes.get("notes", ""))
         self.notes.grid(row=4, column=1, sticky="ew", pady=4)
@@ -913,7 +988,7 @@ class PackDialog(Dialog):
         tk.Checkbutton(
             self.body, text="Keep the see-through squares see-through",
             variable=self.keep_alpha, font=theme.F_BODY, bg=theme.PAPER,
-            fg=theme.INK, activebackground=theme.PAPER, selectcolor="#ffffff",
+            fg=theme.INK, activebackground=theme.PAPER, selectcolor=theme.PAPER,
             highlightthickness=0, anchor="w",
         ).pack(fill="x", pady=(10, 0))
         tk.Label(self.body,
@@ -925,7 +1000,7 @@ class PackDialog(Dialog):
         where.pack(fill="x", pady=(12, 0))
         tk.Label(where, text="Save the pack to", font=theme.F_BODY, bg=theme.PAPER,
                  fg=theme.INK, anchor="w").pack(anchor="w")
-        self.destination = tk.Entry(where, font=theme.F_SMALL, bg="#ffffff",
+        self.destination = tk.Entry(where, font=theme.F_SMALL, bg=theme.PAPER,
                                     relief="flat", highlightthickness=1,
                                     highlightbackground=theme.PANEL_EDGE)
         self.destination.pack(fill="x", pady=(2, 0))
@@ -1016,7 +1091,7 @@ class TexturePicker(Dialog):
 
         tk.Label(top, text="Search", font=theme.F_BODY, bg=theme.PAPER,
                  fg=theme.INK).pack(side="left", padx=(12, 4))
-        self.search = tk.Entry(top, font=theme.F_BODY, width=16, bg="#ffffff",
+        self.search = tk.Entry(top, font=theme.F_BODY, width=16, bg=theme.PAPER,
                                relief="flat", highlightthickness=1,
                                highlightbackground=theme.PANEL_EDGE)
         self.search.pack(side="left")
@@ -1025,7 +1100,7 @@ class TexturePicker(Dialog):
         middle = tk.Frame(self.body, bg=theme.PAPER)
         middle.pack(fill="both", expand=True, pady=10)
         self.listbox = tk.Listbox(middle, width=34, height=14, font=theme.F_MONO,
-                                  bg="#ffffff", relief="flat", highlightthickness=1,
+                                  bg=theme.PAPER, relief="flat", highlightthickness=1,
                                   highlightbackground=theme.PANEL_EDGE,
                                   activestyle="none")
         self.listbox.pack(side="left", fill="y")
@@ -1165,7 +1240,7 @@ class ControllerDialog(Dialog):
                 text = "press one..."
             self.value_labels[action].config(
                 text=text,
-                fg=theme.ACCENT if self.learning == action else theme.INK_SOFT,
+                fg=theme.FOIL_DEEP if self.learning == action else theme.INK_SOFT,
             )
 
     def learn(self, action):
@@ -1211,9 +1286,11 @@ PAINTING
   Rub out (e)      make squares see-through
   Fill (f)         flood an area with the colour
   Pick colour (i)  copy a colour that is already there
+  The three shape tools sit behind the "More" button:
   Line (l)         drag for a straight line
   Box (b)          drag for an outline
   Solid box (n)    drag for a filled rectangle
+  Their keyboard letters still work, and open the drawer for you.
 
   [ and ]  step through the colours
   g        hide or show the grid
@@ -1270,7 +1347,7 @@ class HelpDialog(Dialog):
         frame = tk.Frame(self.body, bg=theme.PAPER)
         frame.pack(fill="both", expand=True)
         text = tk.Text(frame, width=74, height=30, font=theme.F_MONO,
-                       bg="#ffffff", fg=theme.INK, relief="flat", wrap="none",
+                       bg=theme.PAPER, fg=theme.INK, relief="flat", wrap="none",
                        highlightthickness=1, highlightbackground=theme.PANEL_EDGE)
         text.pack(side="left", fill="both", expand=True)
         scroll = tk.Scrollbar(frame, command=text.yview)
