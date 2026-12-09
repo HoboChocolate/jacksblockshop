@@ -52,6 +52,51 @@ def pick_fonts():
     _rebuild_fonts()
 
 
+# ---- Fitting the window to the screen ----
+# The window is laid out to need 1120 x 740. That does not fit a smaller
+# laptop screen, and a window bigger than the desktop puts its own edges
+# out of reach. So the screen is measured once, at startup, and every
+# size in the app - the fonts, the painting grid, the block, the row of
+# six sides - is asked for through scaled(). One number sets them all.
+# Measured, by building the window at several scales and asking it how
+# big it wanted to be: the height comes to about 554 * scale + 314, and
+# the width to about 671 * scale + 569. The second number in each is the
+# part that does not shrink - borders, the smallest readable text, a few
+# fixed gaps. Solving for the scale that fits beats guessing at one,
+# which is how the window ended up taller than the screen before.
+HEIGHT_PER_SCALE, HEIGHT_FIXED = 554, 314
+WIDTH_PER_SCALE, WIDTH_FIXED = 671, 569
+SCREEN_MARGIN_W = 60        # left for the desktop's own edges
+SCREEN_MARGIN_H = 110       # left for the panel and the title bar
+SMALLEST_SCALE = 0.50       # past this it would be too small to paint on
+SCALE = 1.0
+
+
+def fit_to_screen(window):
+    """Work out how much of the full-size design this screen has room for.
+
+    1.0 is the full size and 0.8 is four fifths of it. Never more than
+    1.0, so a roomy screen gets the app exactly as it was drawn.
+    """
+    global SCALE, RADIUS
+    try:
+        screen_w = window.winfo_screenwidth()
+        screen_h = window.winfo_screenheight()
+    except tk.TclError:
+        return SCALE
+    across = (screen_w - SCREEN_MARGIN_W - WIDTH_FIXED) / WIDTH_PER_SCALE
+    down = (screen_h - SCREEN_MARGIN_H - HEIGHT_FIXED) / HEIGHT_PER_SCALE
+    SCALE = max(SMALLEST_SCALE, min(1.0, across, down))
+    RADIUS = scaled(14, 6)
+    _rebuild_fonts()
+    return SCALE
+
+
+def scaled(pixels, least=1):
+    """A measurement from the full-size design, shrunk to this screen."""
+    return max(least, round(pixels * SCALE))
+
+
 F_TITLE = (DISPLAY, 26, "bold")
 F_SUB = (FONT, 11)
 F_HEAD = (FONT, 10, "bold")
@@ -63,14 +108,15 @@ F_MONO = ("DejaVu Sans Mono", 9)
 
 
 def _rebuild_fonts():
-    global F_TITLE, F_SUB, F_HEAD, F_BODY, F_SMALL, F_TINY, F_CHIP
-    F_TITLE = (DISPLAY, 26, "bold")
-    F_SUB = (FONT, 11)
-    F_HEAD = (FONT, 10, "bold")
-    F_BODY = (FONT, 10)
-    F_SMALL = (FONT, 9)
-    F_TINY = (FONT, 8, "bold")
-    F_CHIP = (FONT, 10)
+    global F_TITLE, F_SUB, F_HEAD, F_BODY, F_SMALL, F_TINY, F_CHIP, F_MONO
+    F_TITLE = (DISPLAY, scaled(26, 13), "bold")
+    F_SUB = (FONT, scaled(11, 7))
+    F_HEAD = (FONT, scaled(10, 7), "bold")
+    F_BODY = (FONT, scaled(10, 7))
+    F_SMALL = (FONT, scaled(9, 7))
+    F_TINY = (FONT, scaled(8, 6), "bold")
+    F_CHIP = (FONT, scaled(10, 7))
+    F_MONO = ("DejaVu Sans Mono", scaled(9, 7))
 
 
 # --------------------------------------------------------------- drawing
@@ -108,7 +154,7 @@ class Chip(tk.Canvas):
     Call set_on(True) to show it as the current choice.
     """
 
-    PAD_X, PAD_Y = 15, 7
+    PAD_X, PAD_Y = scaled(15, 7), scaled(7, 3)
 
     def __init__(self, master, text, command=None, kind="plain",
                  min_width=0, bg=PANEL, font=None, **kwargs):

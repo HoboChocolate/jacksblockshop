@@ -30,27 +30,32 @@ class PaletteBar(tk.Frame):
         self.on_pick = on_pick
         self.color = "#c9a227"
         self.recent = []
+        # One swatch size for this screen, used for drawing and for
+        # working out which swatch a click landed on.
+        self.swatch = theme.scaled(SWATCH, 14)
 
-        theme.heading(self, "COLOURS").pack(fill="x", padx=14, pady=(12, 5))
+        theme.heading(self, "COLOURS").pack(fill="x", padx=theme.scaled(14), pady=(theme.scaled(12), theme.scaled(5)))
 
         rows = (len(SWATCHES) + COLUMNS - 1) // COLUMNS
-        width = COLUMNS * SWATCH + (COLUMNS - 1) * GAP
-        height = rows * SWATCH + (rows - 1) * GAP
+        swatch = self.swatch
+        width = COLUMNS * swatch + (COLUMNS - 1) * GAP
+        height = rows * swatch + (rows - 1) * GAP
         self.grid_canvas = tk.Canvas(self, width=width, height=height,
                                      bg=theme.PANEL, highlightthickness=0,
                                      cursor="hand2")
-        self.grid_canvas.pack(padx=14)
+        self.grid_canvas.pack(padx=theme.scaled(14))
 
         self._swatch_ids = []
         self._ring_ids = []
         for index, color in enumerate(SWATCHES):
             col, row = index % COLUMNS, index // COLUMNS
-            x = col * (SWATCH + GAP)
-            y = row * (SWATCH + GAP)
+            x = col * (swatch + GAP)
+            y = row * (swatch + GAP)
             ring = theme.round_rect(self.grid_canvas, x - 2, y - 2,
-                                    x + SWATCH + 2, y + SWATCH + 2, radius=8,
+                                    x + swatch + 2, y + swatch + 2, radius=8,
                                     fill="", outline="")
-            body = theme.round_rect(self.grid_canvas, x, y, x + SWATCH, y + SWATCH,
+            body = theme.round_rect(self.grid_canvas, x, y,
+                                    x + swatch, y + swatch,
                                     radius=6, fill=color,
                                     outline=theme.PANEL_EDGE, width=1)
             self._ring_ids.append(ring)
@@ -58,46 +63,49 @@ class PaletteBar(tk.Frame):
         self.grid_canvas.bind("<Button-1>", self._grid_click)
 
         current = tk.Frame(self, bg=theme.PANEL)
-        current.pack(fill="x", padx=14, pady=(10, 2))
+        current.pack(fill="x", padx=theme.scaled(14), pady=(theme.scaled(10), 2))
         tk.Label(current, text="USING", font=theme.F_TINY, bg=theme.PANEL,
                  fg=theme.INK_SOFT).pack(side="left")
-        self.current_canvas = tk.Canvas(current, width=52, height=30,
+        swatch_w, swatch_h = theme.scaled(52, 26), theme.scaled(30, 16)
+        self.current_canvas = tk.Canvas(current, width=swatch_w,
+                                        height=swatch_h,
                                         bg=theme.PANEL, highlightthickness=0)
-        self.current_canvas.pack(side="left", padx=8)
-        self._current_id = theme.round_rect(self.current_canvas, 1, 1, 51, 29,
+        self.current_canvas.pack(side="left", padx=theme.scaled(8))
+        self._current_id = theme.round_rect(self.current_canvas, 1, 1,
+                                            swatch_w - 1, swatch_h - 1,
                                             radius=8, fill=self.color,
                                             outline=theme.INK, width=1)
         self.hex_label = tk.Label(current, text=self.color, font=theme.F_MONO,
                                   bg=theme.PANEL, fg=theme.INK_SOFT)
         self.hex_label.pack(side="left")
 
-        theme.Chip(self, "Mix a colour…", self.mix).pack(padx=14, pady=(8, 6))
+        theme.Chip(self, "Mix a colour…", self.mix).pack(padx=theme.scaled(14), pady=(theme.scaled(8), theme.scaled(6)))
 
         tk.Label(self, text="JUST USED", font=theme.F_TINY, bg=theme.PANEL,
-                 fg=theme.INK_SOFT, anchor="w").pack(fill="x", padx=14)
-        recent_width = RECENT_SLOTS * (SWATCH + GAP) - GAP
-        self.recent_canvas = tk.Canvas(self, width=recent_width, height=SWATCH,
+                 fg=theme.INK_SOFT, anchor="w").pack(fill="x", padx=theme.scaled(14))
+        recent_width = RECENT_SLOTS * (swatch + GAP) - GAP
+        self.recent_canvas = tk.Canvas(self, width=recent_width, height=swatch,
                                        bg=theme.PANEL, highlightthickness=0,
                                        cursor="hand2")
-        self.recent_canvas.pack(padx=14, pady=(4, 12))
+        self.recent_canvas.pack(padx=theme.scaled(14), pady=(theme.scaled(4), theme.scaled(12)))
         self._recent_ids = []
         for slot in range(RECENT_SLOTS):
-            x = slot * (SWATCH + GAP)
+            x = slot * (swatch + GAP)
             self._recent_ids.append(theme.round_rect(
-                self.recent_canvas, x, 0, x + SWATCH, SWATCH, radius=6,
+                self.recent_canvas, x, 0, x + swatch, swatch, radius=6,
                 fill=theme.PANEL, outline=theme.PANEL_EDGE, width=1))
         self.recent_canvas.bind("<Button-1>", self._recent_click)
 
     # -- picking ----------------------------------------------------------
     def _grid_click(self, event):
-        col = int(event.x) // (SWATCH + GAP)
-        row = int(event.y) // (SWATCH + GAP)
+        col = int(event.x) // (self.swatch + GAP)
+        row = int(event.y) // (self.swatch + GAP)
         index = row * COLUMNS + col
         if 0 <= col < COLUMNS and 0 <= index < len(SWATCHES):
             self.choose(SWATCHES[index])
 
     def _recent_click(self, event):
-        slot = int(event.x) // (SWATCH + GAP)
+        slot = int(event.x) // (self.swatch + GAP)
         if 0 <= slot < len(self.recent):
             self.choose(self.recent[slot])
 

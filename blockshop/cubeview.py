@@ -19,11 +19,11 @@ class CubeView(tk.Frame):
         self.pitch = cube.DEFAULT_PITCH
         self.zoom = 1.0
 
-        theme.heading(self, "THE BLOCK").pack(fill="x", padx=16, pady=(12, 6))
+        theme.heading(self, "THE BLOCK").pack(fill="x", padx=theme.scaled(16), pady=(theme.scaled(12), theme.scaled(6)))
 
         self.canvas = tk.Canvas(self, width=size, height=size, bg=theme.PANEL,
                                 highlightthickness=0, cursor="fleur")
-        self.canvas.pack(padx=16)
+        self.canvas.pack(padx=theme.scaled(16))
 
         # A rounded dark plate, the way the web version looks.
         theme.round_rect(self.canvas, 0, 0, size, size, radius=theme.RADIUS,
@@ -44,15 +44,15 @@ class CubeView(tk.Frame):
 
         tk.Label(self, text="drag to turn it  ·  scroll to zoom",
                  font=theme.F_SMALL, bg=theme.PANEL,
-                 fg=theme.INK_SOFT).pack(pady=(6, 0))
+                 fg=theme.INK_SOFT).pack(pady=(theme.scaled(6), 0))
 
         controls = tk.Frame(self, bg=theme.PANEL)
-        controls.pack(pady=(7, 12))
-        theme.Chip(controls, "Straighten up", self.reset_view).pack(side="left", padx=4)
+        controls.pack(pady=(theme.scaled(7), theme.scaled(12)))
+        theme.Chip(controls, "Straighten up", self.reset_view).pack(side="left", padx=theme.scaled(4))
         self.spin_chip = theme.Chip(
             controls, "Stop spinning" if self._spinning else "Spin it",
             self.toggle_spin)
-        self.spin_chip.pack(side="left", padx=4)
+        self.spin_chip.pack(side="left", padx=theme.scaled(4))
 
         self.canvas.bind("<ButtonPress-1>", self._press)
         self.canvas.bind("<B1-Motion>", self._drag)

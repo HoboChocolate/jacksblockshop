@@ -67,10 +67,13 @@ class BlockShop:
         self.controller_on = tk.BooleanVar(value=use_controller)
 
         theme.pick_fonts()
+        # Measure the screen before anything is built, so every piece
+        # below can ask for a size that will actually fit on it.
+        theme.fit_to_screen(root)
         self._style_ttk()
         root.title(APP_NAME)
         root.configure(bg=theme.PAPER)
-        root.minsize(1120, 740)
+        root.minsize(theme.scaled(1120), theme.scaled(740))
 
         self._build_menu()
         self._build_header()
@@ -91,8 +94,26 @@ class BlockShop:
         self.root.after(30, self._pad_tick)
 
         root.protocol("WM_DELETE_WINDOW", self.quit)
+        self._open_no_bigger_than_the_screen()
         if open_path:
             self.load_file(open_path)
+
+    def _open_no_bigger_than_the_screen(self):
+        """Open at the size the window wants, or the screen, whichever is
+        smaller.
+
+        Without this a window that still wants more room than the screen
+        has opens with its own edges off the desktop, where they cannot
+        be grabbed to resize it. The smallest size set above is well
+        under any screen, so it stays resizable either way.
+        """
+        self.root.update_idletasks()
+        room_w = self.root.winfo_screenwidth() - theme.SCREEN_MARGIN_W
+        room_h = self.root.winfo_screenheight() - theme.SCREEN_MARGIN_H
+        wants_w = self.root.winfo_reqwidth()
+        wants_h = self.root.winfo_reqheight()
+        self.root.geometry("%dx%d" % (min(wants_w, room_w),
+                                      min(wants_h, room_h)))
 
     # ------------------------------------------------------------------ UI
     def _style_ttk(self):
@@ -175,14 +196,14 @@ class BlockShop:
 
     def _build_header(self):
         header = tk.Frame(self.root, bg=theme.PAPER)
-        header.grid(row=0, column=0, columnspan=3, sticky="ew", padx=14, pady=(10, 4))
+        header.grid(row=0, column=0, columnspan=3, sticky="ew", padx=theme.scaled(14), pady=(theme.scaled(10), theme.scaled(4)))
 
         titles = tk.Frame(header, bg=theme.PAPER)
         titles.pack(side="left")
         tk.Label(titles, text=APP_NAME, font=theme.F_TITLE, bg=theme.PAPER,
                  fg=theme.INK).pack(side="left")
         tk.Label(titles, text=APP_SUBTITLE, font=theme.F_SUB, bg=theme.PAPER,
-                 fg=theme.FOIL_DEEP).pack(side="left", padx=(8, 0), pady=(10, 0))
+                 fg=theme.FOIL_DEEP).pack(side="left", padx=(theme.scaled(8), 0), pady=(theme.scaled(10), 0))
 
         name_box = tk.Frame(header, bg=theme.PAPER)
         name_box.pack(side="right")
@@ -202,11 +223,11 @@ class BlockShop:
 
         # ---- left: tools, options, colours
         left = theme.panel(self.root)
-        left.grid(row=1, column=0, sticky="ns", padx=(14, 7), pady=4)
+        left.grid(row=1, column=0, sticky="ns", padx=(theme.scaled(14), theme.scaled(7)), pady=theme.scaled(4))
 
-        theme.heading(left, "TOOLS").pack(fill="x", padx=14, pady=(12, 5))
+        theme.heading(left, "TOOLS").pack(fill="x", padx=theme.scaled(14), pady=(theme.scaled(12), theme.scaled(5)))
         tools = tk.Frame(left, bg=theme.PANEL)
-        tools.pack(padx=14)
+        tools.pack(padx=theme.scaled(14))
         self._tools_frame = tools
         for index, (key, label, hotkey) in enumerate(BASIC_TOOLS):
             chip = theme.Chip(
@@ -232,7 +253,7 @@ class BlockShop:
         self._more_open = False
 
         options = tk.Frame(left, bg=theme.PANEL)
-        options.pack(padx=14, pady=(12, 2))
+        options.pack(padx=theme.scaled(14), pady=(theme.scaled(12), 2))
         self._toggle_chip(options, "Mirror left/right", self.mirror_x).grid(
             row=0, column=0, padx=3, pady=3)
         self._toggle_chip(options, "Mirror top/bottom", self.mirror_y).grid(
@@ -243,50 +264,53 @@ class BlockShop:
         ).grid(row=1, column=0, padx=3, pady=3)
 
         self.palette = PaletteBar(left, on_pick=lambda _c: None)
-        self.palette.pack(fill="x", pady=(6, 8))
+        self.palette.pack(fill="x", pady=(theme.scaled(6), theme.scaled(8)))
 
         # ---- centre: the painting grid
         centre = tk.Frame(self.root, bg=theme.PAPER)
-        centre.grid(row=1, column=1, pady=4)
+        centre.grid(row=1, column=1, pady=theme.scaled(4))
 
         self.face_label = tk.Label(centre, text="", font=theme.F_HEAD,
                                    bg=theme.PAPER, fg=theme.INK)
-        self.face_label.pack(pady=(2, 6))
+        self.face_label.pack(pady=(2, theme.scaled(6)))
 
         self.canvas = PaintCanvas(
-            centre, cell=25, on_press=self.on_press, on_drag=self.on_drag,
+            centre, cell=theme.scaled(25, 11),
+            on_press=self.on_press, on_drag=self.on_drag,
             on_release=self.on_release, on_hover=self.on_hover,
         )
         self.canvas.pack()
 
         self.coord_label = tk.Label(centre, text=" ", font=theme.F_SMALL,
                                     bg=theme.PAPER, fg=theme.INK_SOFT)
-        self.coord_label.pack(pady=(4, 0))
+        self.coord_label.pack(pady=(theme.scaled(4), 0))
 
         presets = tk.Frame(centre, bg=theme.PAPER)
-        presets.pack(pady=(6, 0))
+        presets.pack(pady=(theme.scaled(6), 0))
         tk.Label(presets, text="Link:", font=theme.F_BODY, bg=theme.PAPER,
-                 fg=theme.INK_SOFT).pack(side="left", padx=(0, 4))
+                 fg=theme.INK_SOFT).pack(side="left", padx=(0, theme.scaled(4)))
         for label, keys in LINK_PRESETS:
             theme.button(presets, label, lambda k=keys: self.apply_preset(k)).pack(
                 side="left", padx=2
             )
         theme.Chip(centre, "Copy this side onto the linked ones",
-                   self.copy_to_linked).pack(pady=(10, 0))
+                   self.copy_to_linked).pack(pady=(theme.scaled(10), 0))
 
         # ---- right: the 3-D block
         right = tk.Frame(self.root, bg=theme.PAPER)
-        right.grid(row=1, column=2, sticky="n", padx=(7, 14), pady=4)
-        self.cube = CubeView(right, self.block, size=296)
+        right.grid(row=1, column=2, sticky="n", padx=(theme.scaled(7), theme.scaled(14)), pady=theme.scaled(4))
+        self.cube = CubeView(right, self.block, size=theme.scaled(296, 150))
         self.cube.pack()
+        chip_width = theme.scaled(310, 150)
         theme.Chip(right, "Put it in Minecraft\u2026", self.export_pack,
-                   kind="solid", min_width=310).pack(pady=(12, 6))
+                   kind="solid", min_width=chip_width).pack(pady=(theme.scaled(12), theme.scaled(6)))
         theme.Chip(right, "Block details\u2026", self.edit_attributes,
-                   min_width=310).pack()
+                   min_width=chip_width).pack()
 
     def _build_strip(self):
-        self.strip = FaceStrip(self.root, cell=5, on_click=self.strip_clicked)
-        self.strip.grid(row=2, column=0, columnspan=3, sticky="ew", padx=14, pady=(8, 4))
+        self.strip = FaceStrip(self.root, cell=theme.scaled(5, 2),
+                               on_click=self.strip_clicked)
+        self.strip.grid(row=2, column=0, columnspan=3, sticky="ew", padx=theme.scaled(14), pady=(theme.scaled(8), theme.scaled(4)))
         for key in STRIP_ORDER:
             for sequence in ("<Button-3>", "<Control-Button-1>"):
                 self.strip.bind_face(
@@ -295,7 +319,7 @@ class BlockShop:
 
     def _build_status(self):
         bar = tk.Frame(self.root, bg=theme.PAPER)
-        bar.grid(row=3, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 8))
+        bar.grid(row=3, column=0, columnspan=3, sticky="ew", padx=theme.scaled(14), pady=(0, theme.scaled(8)))
         self.status = tk.Label(bar, text="Pick a colour and start painting.",
                                font=theme.F_SMALL, bg=theme.PAPER,
                                fg=theme.INK_SOFT, anchor="w")
@@ -400,7 +424,7 @@ class BlockShop:
         self._more_open = want
         self.more_chip.set_on(want)
         if want:
-            self.extra_tools.pack(padx=14, pady=(0, 2), after=self._tools_frame)
+            self.extra_tools.pack(padx=theme.scaled(14), pady=(0, 2), after=self._tools_frame)
         else:
             self.extra_tools.pack_forget()
 
@@ -836,7 +860,7 @@ class Dialog(tk.Toplevel):
         if width and height:
             self.geometry("%dx%d" % (width, height))
         self.body = tk.Frame(self, bg=theme.PAPER)
-        self.body.pack(fill="both", expand=True, padx=16, pady=14)
+        self.body.pack(fill="both", expand=True, padx=theme.scaled(16), pady=theme.scaled(14))
 
     def centre_on_parent(self):
         """Open over the middle of the main window, not in a corner."""
@@ -860,7 +884,7 @@ class Dialog(tk.Toplevel):
         if note:
             tk.Label(self.body, text=note, font=theme.F_SMALL, bg=theme.PAPER,
                      fg=theme.INK_SOFT, anchor="w", justify="left",
-                     wraplength=480).pack(fill="x", pady=(2, 10))
+                     wraplength=480).pack(fill="x", pady=(2, theme.scaled(10)))
 
 
 class AttributesDialog(Dialog):
@@ -881,7 +905,7 @@ class AttributesDialog(Dialog):
         def row(index, label):
             tk.Label(form, text=label, font=theme.F_BODY, bg=theme.PAPER,
                      fg=theme.INK, anchor="w").grid(row=index, column=0,
-                                                    sticky="w", pady=5, padx=(0, 10))
+                                                    sticky="w", pady=theme.scaled(5), padx=(0, theme.scaled(10)))
 
         row(0, "Show-off name")
         self.display = tk.Entry(form, font=theme.F_BODY, width=32, bg=theme.PAPER,
@@ -911,20 +935,20 @@ class AttributesDialog(Dialog):
         tk.Checkbutton(form, text="Has see-through bits", variable=self.see_through,
                        font=theme.F_BODY, bg=theme.PAPER, fg=theme.INK,
                        activebackground=theme.PAPER, selectcolor=theme.PAPER,
-                       highlightthickness=0).grid(row=3, column=1, sticky="w", pady=4)
+                       highlightthickness=0).grid(row=3, column=1, sticky="w", pady=theme.scaled(4))
 
         row(4, "Notes")
         self.notes = tk.Text(form, width=36, height=4, font=theme.F_BODY,
                              bg=theme.PAPER, relief="flat", highlightthickness=1,
                              highlightbackground=theme.PANEL_EDGE, wrap="word")
         self.notes.insert("1.0", attributes.get("notes", ""))
-        self.notes.grid(row=4, column=1, sticky="ew", pady=4)
+        self.notes.grid(row=4, column=1, sticky="ew", pady=theme.scaled(4))
         form.columnconfigure(1, weight=1)
 
         buttons = tk.Frame(self.body, bg=theme.PAPER)
-        buttons.pack(fill="x", pady=(14, 0))
+        buttons.pack(fill="x", pady=(theme.scaled(14), 0))
         theme.button(buttons, "Keep it", self.keep, kind="go").pack(side="right")
-        theme.button(buttons, "Never mind", self.destroy).pack(side="right", padx=6)
+        theme.button(buttons, "Never mind", self.destroy).pack(side="right", padx=theme.scaled(6))
         self.finish()
 
     def keep(self):
@@ -962,7 +986,7 @@ class PackDialog(Dialog):
 
         tk.Label(form, text="Which block should wear it?", font=theme.F_BODY,
                  bg=theme.PAPER, fg=theme.INK, anchor="w").grid(
-            row=0, column=0, sticky="w", pady=6, padx=(0, 10))
+            row=0, column=0, sticky="w", pady=theme.scaled(6), padx=(0, theme.scaled(10)))
         self.target = ttk.Combobox(form, values=[
             label for _ident, label, _see in mcexport.TARGET_BLOCKS
         ], width=34, state="readonly")
@@ -973,7 +997,7 @@ class PackDialog(Dialog):
 
         tk.Label(form, text="Made for", font=theme.F_BODY, bg=theme.PAPER,
                  fg=theme.INK, anchor="w").grid(row=1, column=0, sticky="w",
-                                                pady=6, padx=(0, 10))
+                                                pady=theme.scaled(6), padx=(0, theme.scaled(10)))
         self.version = ttk.Combobox(
             form,
             values=["Every recent version (best choice)"]
@@ -990,14 +1014,14 @@ class PackDialog(Dialog):
             variable=self.keep_alpha, font=theme.F_BODY, bg=theme.PAPER,
             fg=theme.INK, activebackground=theme.PAPER, selectcolor=theme.PAPER,
             highlightthickness=0, anchor="w",
-        ).pack(fill="x", pady=(10, 0))
+        ).pack(fill="x", pady=(theme.scaled(10), 0))
         tk.Label(self.body,
                  text="Leave this off and empty squares are filled in white instead.",
                  font=theme.F_SMALL, bg=theme.PAPER, fg=theme.INK_SOFT,
                  anchor="w").pack(fill="x")
 
         where = tk.Frame(self.body, bg=theme.PAPER)
-        where.pack(fill="x", pady=(12, 0))
+        where.pack(fill="x", pady=(theme.scaled(12), 0))
         tk.Label(where, text="Save the pack to", font=theme.F_BODY, bg=theme.PAPER,
                  fg=theme.INK, anchor="w").pack(anchor="w")
         self.destination = tk.Entry(where, font=theme.F_SMALL, bg=theme.PAPER,
@@ -1008,12 +1032,12 @@ class PackDialog(Dialog):
             mcexport.default_resourcepacks_dir(),
             "jackcraft_%s.zip" % safe_name(block.name),
         ))
-        theme.button(where, "Somewhere else...", self.browse).pack(anchor="e", pady=4)
+        theme.button(where, "Somewhere else...", self.browse).pack(anchor="e", pady=theme.scaled(4))
 
         buttons = tk.Frame(self.body, bg=theme.PAPER)
-        buttons.pack(fill="x", pady=(10, 0))
+        buttons.pack(fill="x", pady=(theme.scaled(10), 0))
         theme.button(buttons, "Make the pack", self.make, kind="accent").pack(side="right")
-        theme.button(buttons, "Never mind", self.destroy).pack(side="right", padx=6)
+        theme.button(buttons, "Never mind", self.destroy).pack(side="right", padx=theme.scaled(6))
         self.finish()
 
     def browse(self):
@@ -1075,7 +1099,7 @@ class TexturePicker(Dialog):
                           "in your .minecraft folder. Run the game once first.",
                      font=theme.F_BODY, bg=theme.PAPER, fg=theme.INK,
                      justify="left").pack(anchor="w")
-            theme.button(self.body, "Close", self.destroy).pack(anchor="e", pady=10)
+            theme.button(self.body, "Close", self.destroy).pack(anchor="e", pady=theme.scaled(10))
             self.finish()
             return
 
@@ -1086,11 +1110,11 @@ class TexturePicker(Dialog):
         self.version = ttk.Combobox(top, values=[name for name, _path in self.jars],
                                     width=24, state="readonly")
         self.version.current(0)
-        self.version.pack(side="left", padx=8)
+        self.version.pack(side="left", padx=theme.scaled(8))
         self.version.bind("<<ComboboxSelected>>", lambda _e: self.reload())
 
         tk.Label(top, text="Search", font=theme.F_BODY, bg=theme.PAPER,
-                 fg=theme.INK).pack(side="left", padx=(12, 4))
+                 fg=theme.INK).pack(side="left", padx=(theme.scaled(12), theme.scaled(4)))
         self.search = tk.Entry(top, font=theme.F_BODY, width=16, bg=theme.PAPER,
                                relief="flat", highlightthickness=1,
                                highlightbackground=theme.PANEL_EDGE)
@@ -1098,7 +1122,7 @@ class TexturePicker(Dialog):
         self.search.bind("<KeyRelease>", lambda _e: self.refilter())
 
         middle = tk.Frame(self.body, bg=theme.PAPER)
-        middle.pack(fill="both", expand=True, pady=10)
+        middle.pack(fill="both", expand=True, pady=theme.scaled(10))
         self.listbox = tk.Listbox(middle, width=34, height=14, font=theme.F_MONO,
                                   bg=theme.PAPER, relief="flat", highlightthickness=1,
                                   highlightbackground=theme.PANEL_EDGE,
@@ -1113,7 +1137,7 @@ class TexturePicker(Dialog):
         self.preview_canvas = tk.Canvas(middle, width=160, height=160,
                                         bg=theme.CHECKER_A, highlightthickness=1,
                                         highlightbackground=theme.PANEL_EDGE)
-        self.preview_canvas.pack(side="left", padx=14)
+        self.preview_canvas.pack(side="left", padx=theme.scaled(14))
         self._preview_ids = []
         cell = 10
         for y in range(GRID):
@@ -1125,7 +1149,7 @@ class TexturePicker(Dialog):
         buttons = tk.Frame(self.body, bg=theme.PAPER)
         buttons.pack(fill="x")
         theme.button(buttons, "Use this one", self.use_it, kind="go").pack(side="right")
-        theme.button(buttons, "Never mind", self.destroy).pack(side="right", padx=6)
+        theme.button(buttons, "Never mind", self.destroy).pack(side="right", padx=theme.scaled(6))
 
         self.names = []
         self.shown = []
@@ -1204,7 +1228,7 @@ class ControllerDialog(Dialog):
         self.raw_label = tk.Label(self.body, text="(waiting for a button)",
                                   font=theme.F_MONO, bg=theme.PAPER,
                                   fg=theme.INK_SOFT, anchor="w")
-        self.raw_label.pack(fill="x", pady=(2, 10))
+        self.raw_label.pack(fill="x", pady=(2, theme.scaled(10)))
 
         table = tk.Frame(self.body, bg=theme.PAPER)
         table.pack(fill="both", expand=True)
@@ -1212,18 +1236,18 @@ class ControllerDialog(Dialog):
         for index, (action, label) in enumerate(pad.ACTIONS):
             tk.Label(table, text=label, font=theme.F_BODY, bg=theme.PAPER,
                      fg=theme.INK, anchor="w").grid(row=index, column=0, sticky="w",
-                                                    padx=(0, 12), pady=1)
+                                                    padx=(0, theme.scaled(12)), pady=1)
             value = tk.Label(table, text="-", font=theme.F_MONO, bg=theme.PAPER,
                              fg=theme.INK_SOFT, width=10, anchor="w")
             value.grid(row=index, column=1, sticky="w")
             self.value_labels[action] = value
             theme.button(table, "Learn", lambda a=action: self.learn(a),
-                         padx=6, pady=2).grid(row=index, column=2, padx=4, pady=1)
+                         padx=theme.scaled(6), pady=2).grid(row=index, column=2, padx=theme.scaled(4), pady=1)
 
         buttons = tk.Frame(self.body, bg=theme.PAPER)
-        buttons.pack(fill="x", pady=(12, 0))
+        buttons.pack(fill="x", pady=(theme.scaled(12), 0))
         theme.button(buttons, "Save it", self.save_mapping, kind="go").pack(side="right")
-        theme.button(buttons, "Back to normal", self.reset).pack(side="right", padx=6)
+        theme.button(buttons, "Back to normal", self.reset).pack(side="right", padx=theme.scaled(6))
         theme.button(buttons, "Close", self.close).pack(side="right")
 
         self.refresh_values()
@@ -1355,7 +1379,7 @@ class HelpDialog(Dialog):
         text.config(yscrollcommand=scroll.set)
         text.insert("1.0", HELP_TEXT)
         text.config(state="disabled")
-        theme.button(self.body, "Got it", self.destroy).pack(anchor="e", pady=(10, 0))
+        theme.button(self.body, "Got it", self.destroy).pack(anchor="e", pady=(theme.scaled(10), 0))
         self.finish()
 
 

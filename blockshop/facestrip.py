@@ -28,24 +28,24 @@ class FaceStrip(tk.Frame):
         self._tags = {}
 
         header = tk.Frame(self, bg=theme.PANEL)
-        header.pack(fill="x", padx=16, pady=(10, 0))
+        header.pack(fill="x", padx=theme.scaled(16), pady=(theme.scaled(10), 0))
         theme.heading(header, "ALL SIX SIDES").pack(side="left")
         tk.Label(
             header,
             text="click a side to paint it  ·  right-click to link it  ·  "
                  "everything you paint goes to every linked side",
             font=theme.F_SMALL, bg=theme.PANEL, fg=theme.INK_SOFT,
-        ).pack(side="left", padx=10)
+        ).pack(side="left", padx=theme.scaled(10))
 
         row = tk.Frame(self, bg=theme.PANEL)
-        row.pack(padx=16, pady=(8, 10))
+        row.pack(padx=theme.scaled(16), pady=(theme.scaled(8), theme.scaled(10)))
 
         art = GRID * cell
-        box = art + PAD * 2
+        box = art + theme.scaled(PAD) * 2
 
         for key in STRIP_ORDER:
             column = tk.Frame(row, bg=theme.PANEL)
-            column.pack(side="left", padx=8)
+            column.pack(side="left", padx=theme.scaled(8))
 
             canvas = tk.Canvas(column, width=box, height=box, bg=theme.PANEL,
                                highlightthickness=0, cursor="hand2")
@@ -69,7 +69,7 @@ class FaceStrip(tk.Frame):
 
             label = tk.Label(column, text=FACE_LABEL[key], font=theme.F_SMALL,
                              bg=theme.PANEL, fg=theme.INK_SOFT)
-            label.pack(pady=(4, 0))
+            label.pack(pady=(theme.scaled(4), 0))
             self._labels[key] = label
 
             tag = tk.Label(column, text=" ", font=theme.F_TINY,
