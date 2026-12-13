@@ -18,7 +18,8 @@ texture, so what you draw *is* what the game shows — no blurring, no surprises
   grass‑style block works (four sides the same, top and bottom their own).
 - **A live 3‑D block.** Drag to turn it, scroll to zoom, or let it spin.
   Every one of the 16×16 pixels is drawn as a real square, shaded the way
-  Minecraft shades a block's top, sides and bottom.
+  Minecraft shades a block's top, sides and bottom — at full resolution
+  while it moves, not just when it is sitting still.
 - **All six sides laid out** along the bottom, updating as you draw.
 - **Save and load** as a readable `.json` file.
 - **Start from a real Minecraft texture** — the app reads the block textures
@@ -133,6 +134,16 @@ Run the tests with:
 ```bash
 python3 -m unittest discover -s tests
 ```
+
+## How the 3‑D block keeps up
+
+Drawing 256 little squares per visible face is what used to make turning the
+block slow, and the first version dealt with that by drawing every third
+pixel while it was being dragged — which is why it went blocky in your hand.
+Instead, runs of the same colour are now merged into single rectangles before
+anything is drawn. A solid face is one shape rather than 256, a normal painted
+one is around fifty, and the picture is identical either way, because the
+squares have no outline. Full detail, all the time, and nothing to switch.
 
 ## Next chapter
 

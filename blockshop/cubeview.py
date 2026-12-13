@@ -79,7 +79,7 @@ class CubeView(tk.Frame):
         self._last = (event.x, event.y)
         self.yaw = (self.yaw + dx * 0.7) % 360
         self.pitch = max(-89.0, min(89.0, self.pitch + dy * 0.7))
-        self.request_redraw(coarse=True)
+        self.request_redraw(quick=True)
 
     def _release(self, _event):
         self._dragging = False
@@ -101,7 +101,7 @@ class CubeView(tk.Frame):
             self.toggle_spin()
         self.yaw = (self.yaw + dyaw) % 360
         self.pitch = max(-89.0, min(89.0, self.pitch + dpitch))
-        self.request_redraw(coarse=True)
+        self.request_redraw(quick=True)
 
     def toggle_spin(self):
         self._spinning = not self._spinning
@@ -117,27 +117,28 @@ class CubeView(tk.Frame):
         if not self._spinning:
             return
         self.yaw = (self.yaw + 1.6) % 360
-        self.redraw(step=2)
+        self.redraw()
         self._spin_job = self.after(45, self._spin_tick)
 
     # -- drawing ----------------------------------------------------------
-    def request_redraw(self, coarse=False):
+    def request_redraw(self, quick=False):
+        """Coalesce redraws. quick=True is for a live drag: a shorter wait,
+        but the same full-resolution draw -- turning the block never changes
+        what it shows, only how often it is redrawn."""
         if self._pending is not None:
             return
-        delay = 16 if coarse else 40
-        self._pending = self.after(delay, lambda: self._flush(coarse))
+        delay = 16 if quick else 40
+        self._pending = self.after(delay, self._flush)
 
-    def _flush(self, coarse):
+    def _flush(self):
         self._pending = None
-        self.redraw(step=3 if coarse else 1)
+        self.redraw()
 
     def set_block(self, block):
         self.block = block
         self.redraw()
 
     def redraw(self, step=1):
-        if self._dragging and step == 1:
-            step = 3
         scale = self.size * 0.38 * self.zoom
         centre = self.size / 2
         quads = cube.project_quads(

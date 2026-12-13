@@ -231,12 +231,58 @@ class TestCube(unittest.TestCase):
         block = Block()
         for key in FACES:
             block.face(key).fill_all("#ffffff")
-        full = cube.project_quads(block, cube.DEFAULT_YAW, cube.DEFAULT_PITCH,
-                                  100, 150, 150, step=1)
-        self.assertEqual(len(full), 3 * GRID * GRID)
+        unmerged = cube.project_quads(block, cube.DEFAULT_YAW, cube.DEFAULT_PITCH,
+                                      100, 150, 150, merge=False)
+        self.assertEqual(len(unmerged), 3 * GRID * GRID)
+        # A solid face is one rectangle, so three faces are three shapes.
+        merged = cube.project_quads(block, cube.DEFAULT_YAW, cube.DEFAULT_PITCH,
+                                    100, 150, 150)
+        self.assertEqual(len(merged), 3)
         coarse = cube.project_quads(block, cube.DEFAULT_YAW, cube.DEFAULT_PITCH,
-                                    100, 150, 150, step=4)
+                                    100, 150, 150, step=4, merge=False)
         self.assertEqual(len(coarse), 3 * 16)
+
+    def test_merge_covers_every_painted_pixel_exactly_once(self):
+        face = Face()
+        pattern = [None, "#ff0000", "#00ff00", "#0000ff", "#ff0000"]
+        for y in range(GRID):
+            for x in range(GRID):
+                face.set(x, y, pattern[(x * 3 + y * 5) % len(pattern)])
+        painted = {}
+        for col, row, width, height, colour in cube.merge_rects(face):
+            self.assertTrue(width >= 1 and height >= 1)
+            for r in range(row, row + height):
+                for c in range(col, col + width):
+                    self.assertNotIn((c, r), painted)   # no overlaps
+                    painted[(c, r)] = colour
+        for y in range(GRID):
+            for x in range(GRID):
+                self.assertEqual(painted.get((x, y)), face.get(x, y))
+
+    def test_merging_does_not_change_the_area_drawn(self):
+        block = Block()
+        for key in FACES:
+            for y in range(GRID):
+                for x in range(GRID):
+                    block.face(key).set(x, y, None if (x + y) % 7 == 0
+                                        else "#%02x%02x40" % (x // 3 * 48, y // 3 * 48))
+
+        def area(quads):
+            total = 0.0
+            for coords, _colour in quads:
+                xs, ys = coords[0::2], coords[1::2]
+                shoelace = 0.0
+                for i in range(4):
+                    j = (i + 1) % 4
+                    shoelace += xs[i] * ys[j] - xs[j] * ys[i]
+                total += abs(shoelace) / 2.0
+            return total
+
+        for yaw, pitch in ((cube.DEFAULT_YAW, cube.DEFAULT_PITCH), (0, 0), (47, -33)):
+            merged = cube.project_quads(block, yaw, pitch, 100, 150, 150)
+            plain = cube.project_quads(block, yaw, pitch, 100, 150, 150, merge=False)
+            self.assertAlmostEqual(area(merged), area(plain), places=6)
+            self.assertLess(len(merged), len(plain))
 
     def test_see_through_pixels_are_skipped(self):
         self.assertEqual(

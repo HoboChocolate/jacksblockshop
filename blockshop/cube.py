@@ -62,11 +62,66 @@ def visible_faces(yaw: float, pitch: float):
     return out
 
 
-def project_quads(block, yaw, pitch, scale, cx, cy, step=1):
-    """Build the little squares to draw, nearest face last.
+def merge_rects(face, step=1, cells=GRID):
+    """Greedy rectangles of equal colour, so flat areas become one shape.
 
-    step=1 draws every one of the 16x16 pixels; a bigger step draws chunkier
-    squares, which keeps things smooth while the block is being dragged.
+    A painted block is mostly large patches of one colour, and drawing each
+    of the 256 pixels per face as its own little square is what used to make
+    turning the block slow enough to need a coarse mode. Merging them first
+    is exactly as accurate -- the squares have no outline, so a run of the
+    same colour is indistinguishable from one big shape -- and a solid face
+    collapses from 256 shapes to 1.
+
+    Returns [(col, row, width, height, colour), ...] in grid units.
+    """
+    colours = [[face.get(c * step, r * step) for c in range(cells)]
+               for r in range(cells)]
+    used = [[False] * cells for _ in range(cells)]
+    rects = []
+    for row in range(cells):
+        used_row = used[row]
+        colour_row = colours[row]
+        for col in range(cells):
+            if used_row[col]:
+                continue
+            colour = colour_row[col]
+            if colour is None:
+                used_row[col] = True
+                continue          # see-through pixel: draw nothing
+            # Widen along this row while the colour holds.
+            width = 1
+            while (col + width < cells and not used_row[col + width]
+                   and colour_row[col + width] == colour):
+                width += 1
+            # Then grow downwards, but only in whole rows of that width.
+            height = 1
+            while row + height < cells:
+                below_used = used[row + height]
+                below_colour = colours[row + height]
+                if any(below_used[col + k] or below_colour[col + k] != colour
+                       for k in range(width)):
+                    break
+                height += 1
+            for r in range(row, row + height):
+                mark = used[r]
+                for c in range(col, col + width):
+                    mark[c] = True
+            rects.append((col, row, width, height, colour))
+    return rects
+
+
+def project_quads(block, yaw, pitch, scale, cx, cy, step=1, merge=True):
+    """Build the shapes to draw, nearest face last.
+
+    Every one of the 16x16 pixels is drawn at full resolution. Runs of the
+    same colour are merged into single rectangles first (see merge_rects),
+    which is what keeps a live drag smooth without dropping detail; pass
+    merge=False for one shape per pixel.
+
+    step is kept for callers that want a deliberately chunky preview; it
+    samples every step-th pixel, so it is not pixel-honest and the app no
+    longer uses it.
+
     Returns a list of (coords, colour) where coords is 8 numbers: x1 y1 .. x4 y4.
     """
     yaw_rad, pitch_rad = math.radians(yaw), math.radians(pitch)
@@ -79,35 +134,46 @@ def project_quads(block, yaw, pitch, scale, cx, cy, step=1):
         face = block.face(key)
         factor = FACE_SHADE[key]
 
-        # Project the corner grid once, then reuse the corners for each square.
-        points = []
-        for row in range(cells + 1):
-            v_frac = min(1.0, (row * step) / GRID)
-            for col in range(cells + 1):
-                u_frac = min(1.0, (col * step) / GRID)
-                px = origin[0] + u_vec[0] * u_frac + v_vec[0] * v_frac
-                py = origin[1] + u_vec[1] * u_frac + v_vec[1] * v_frac
-                pz = origin[2] + u_vec[2] * u_frac + v_vec[2] * v_frac
-                rx, ry, _rz = rotate((px, py, pz), yaw_rad, pitch_rad)
-                points.append((cx + rx * scale, cy - ry * scale))
+        # rotate() is a pure rotation, so it distributes over the sum
+        # origin + u*uf + v*vf. Rotating the three basis vectors once each
+        # therefore places every corner with two multiplies and two adds,
+        # instead of a full rotation per corner.
+        ro = rotate(origin, yaw_rad, pitch_rad)
+        ru = rotate(u_vec, yaw_rad, pitch_rad)
+        rv = rotate(v_vec, yaw_rad, pitch_rad)
+        ox, oy = cx + ro[0] * scale, cy - ro[1] * scale
+        ux, uy = ru[0] * scale, -ru[1] * scale
+        vx, vy = rv[0] * scale, -rv[1] * scale
 
-        pitch_rows = cells + 1
-        for row in range(cells):
-            py0 = row * step
-            for col in range(cells):
-                color = face.get(col * step, py0)
-                if color is None:
-                    continue  # see-through pixel: draw nothing
-                a = points[row * pitch_rows + col]
-                b = points[row * pitch_rows + col + 1]
-                c = points[(row + 1) * pitch_rows + col + 1]
-                d = points[(row + 1) * pitch_rows + col]
-                quads.append(
-                    (
-                        (a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]),
-                        shade(color, factor) if factor < 1.0 else color,
-                    )
-                )
+        shaded = {}
+
+        def corner(col, row):
+            u_frac = min(1.0, (col * step) / GRID)
+            v_frac = min(1.0, (row * step) / GRID)
+            return (ox + u_frac * ux + v_frac * vx,
+                    oy + u_frac * uy + v_frac * vy)
+
+        if merge:
+            pieces = merge_rects(face, step, cells)
+        else:
+            pieces = [(c, r, 1, 1, face.get(c * step, r * step))
+                      for r in range(cells) for c in range(cells)
+                      if face.get(c * step, r * step) is not None]
+
+        for col, row, width, height, colour in pieces:
+            a = corner(col, row)
+            b = corner(col + width, row)
+            c2 = corner(col + width, row + height)
+            d = corner(col, row + height)
+            if factor < 1.0:
+                fill = shaded.get(colour)
+                if fill is None:
+                    fill = shaded[colour] = shade(colour, factor)
+            else:
+                fill = colour
+            quads.append(
+                ((a[0], a[1], b[0], b[1], c2[0], c2[1], d[0], d[1]), fill)
+            )
     return quads
 
 
