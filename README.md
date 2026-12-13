@@ -30,9 +30,9 @@ texture, so what you draw *is* what the game shows — no blurring, no surprises
 - **Nintendo Switch Pro Controller support**, read directly from
   `/dev/input/js0`.
 - **Background music the app makes up itself**, under *Sound → Background
-  music*. Nothing is shipped and nothing is licensed: it synthesises a quiet
-  ambient piece with `math` and `wave`, a new one every time, so there is no
-  short loop to get sick of.
+  music*, with four levels under *Sound → How loud*. Nothing is shipped and
+  nothing is licensed: it synthesises a quiet ambient piece with `math` and
+  `wave`, a new one every time, so there is no short loop to get sick of.
 
 ## Running it
 
@@ -130,7 +130,7 @@ blockshop/
   mcassets.py            borrowing textures from the installed Minecraft
   app.py                 the window, the menus and the dialogs
   theme.py               shared colours and fonts
-tests/test_core.py       48 tests for everything that is not a widget
+tests/test_core.py       53 tests for everything that is not a widget
 blocks/                  where saved blocks go
 ```
 

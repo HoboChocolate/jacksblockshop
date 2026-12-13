@@ -44,6 +44,11 @@ CACHE_DIR = os.path.join(
 )
 KEEP_CLIPS = 4          # how many rendered clips to leave on disk
 
+# Clips are always rendered at this peak and quietened when they are played,
+# so changing the volume never means rendering anything again.
+REFERENCE_PEAK = 0.90
+DEFAULT_VOLUME = 0.55
+
 # A minor pentatonic, two octaves and a bit.
 SCALE = (220.00, 261.63, 293.66, 329.63, 392.00,
          440.00, 523.25, 587.33, 659.25, 784.00, 880.00)
@@ -74,20 +79,37 @@ PLAYERS = (
 
 
 # ---------------------------------------------------------------- settings
-def load_preference(path: str = CONFIG_PATH) -> bool:
-    """Was the music left switched on last time?"""
+def _settings(path: str = CONFIG_PATH) -> dict:
     try:
         with open(path, "r", encoding="utf-8") as handle:
-            return bool(json.load(handle).get("music_on", False))
+            loaded = json.load(handle)
+            return loaded if isinstance(loaded, dict) else {}
     except (OSError, ValueError):
-        return False
+        return {}
 
 
-def save_preference(on: bool, path: str = CONFIG_PATH) -> bool:
+def load_preference(path: str = CONFIG_PATH) -> bool:
+    """Was the music left switched on last time?"""
+    return bool(_settings(path).get("music_on", False))
+
+
+def load_volume(path: str = CONFIG_PATH) -> float:
+    try:
+        value = float(_settings(path).get("volume", DEFAULT_VOLUME))
+    except (TypeError, ValueError):
+        return DEFAULT_VOLUME
+    return min(1.0, max(0.0, value))
+
+
+def save_preference(on: bool, path: str = CONFIG_PATH, volume=None) -> bool:
+    """Write both settings, keeping whichever one was not passed."""
+    data = _settings(path)
+    data["music_on"] = bool(on)
+    data["volume"] = load_volume(path) if volume is None else min(1.0, max(0.0, float(volume)))
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"music_on": bool(on)}, handle)
+            json.dump(data, handle)
         return True
     except OSError:
         return False
@@ -162,8 +184,8 @@ def _reverb(buf) -> None:
                 buf[i] += source[i - delay] * gain   # negative index wraps
 
 
-def generate(length_s: float = 60.0, seed=None, volume: float = 0.62):
-    """Render one clip. Returns 16-bit mono samples as an array('h')."""
+def generate(length_s: float = 60.0, seed=None, peak: float = REFERENCE_PEAK):
+    """Render one clip at the reference level. 16-bit mono, as array('h')."""
     n = int(length_s * RATE)
     buf = [0.0] * n
     rng = random.Random(seed)
@@ -190,8 +212,8 @@ def generate(length_s: float = 60.0, seed=None, volume: float = 0.62):
 
     _reverb(buf)
 
-    peak = max((abs(v) for v in buf), default=0.0) or 1.0
-    gain = volume / peak
+    loudest = max((abs(v) for v in buf), default=0.0) or 1.0
+    gain = peak / loudest
     fade = int(0.8 * RATE)                   # clips follow one another, so
     out = array.array("h", bytes(2 * n))     # ease each one in and out
     for i in range(n):
@@ -212,6 +234,26 @@ def write_wav(path: str, samples, rate: int = RATE) -> None:
         handle.writeframes(samples.tobytes())
 
 
+def scale_wav(source: str, target: str, volume: float) -> None:
+    """Write a quieter copy of a clip.
+
+    The volume is applied to the samples rather than passed to the player:
+    paplay's --volume is documented but widely ignored once PipeWire is
+    answering for PulseAudio, and pw-play's has its own history of muting
+    outright. Doing it here works the same way whichever player is found.
+    """
+    with wave.open(source, "rb") as handle:
+        params = handle.getparams()
+        frames = handle.readframes(handle.getnframes())
+    samples = array.array("h")
+    samples.frombytes(frames)
+    for i, value in enumerate(samples):
+        samples[i] = int(value * volume)
+    with wave.open(target, "wb") as handle:
+        handle.setparams(params)
+        handle.writeframes(samples.tobytes())
+
+
 # ----------------------------------------------------------------- playing
 class Music:
     """Plays clip after clip in the background until told to stop.
@@ -222,10 +264,10 @@ class Music:
     """
 
     def __init__(self, length_s: float = 60.0, cache_dir: str = CACHE_DIR,
-                 volume: float = 0.62):
+                 volume: float = DEFAULT_VOLUME):
         self.length_s = length_s
         self.cache_dir = cache_dir
-        self.volume = volume
+        self.volume = min(1.0, max(0.0, volume))
         self.player = find_player()
         self._thread = None
         self._stop = threading.Event()
@@ -267,6 +309,18 @@ class Music:
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2.0)
 
+    def set_volume(self, volume: float) -> None:
+        """Change the level. Takes effect on the next clip, which is started
+        straight away so the change can be heard rather than waited for."""
+        self.volume = min(1.0, max(0.0, float(volume)))
+        with self._lock:
+            process = self._process
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()        # the worker moves to the next clip
+            except OSError:
+                pass
+
     def toggle(self) -> bool:
         """Returns True if the music is now on."""
         if self.is_playing():
@@ -278,7 +332,7 @@ class Music:
     def _cached(self):
         try:
             names = sorted(name for name in os.listdir(self.cache_dir)
-                           if name.endswith(".wav"))
+                           if name.startswith("clip-") and name.endswith(".wav"))
         except OSError:
             return []
         return [os.path.join(self.cache_dir, name) for name in names]
@@ -299,7 +353,7 @@ class Music:
         try:
             done = subprocess.run(
                 [sys.executable, os.path.abspath(__file__), "render", partial,
-                 "%.3f" % length_s, str(seed), "%.3f" % self.volume],
+                 "%.3f" % length_s, str(seed), "%.3f" % REFERENCE_PEAK],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, timeout=600,
             )
@@ -307,7 +361,7 @@ class Music:
         except (OSError, subprocess.SubprocessError):
             rendered = False
         if not rendered:                       # no child process: do it here
-            write_wav(partial, generate(length_s, seed, self.volume))
+            write_wav(partial, generate(length_s, seed, REFERENCE_PEAK))
         os.replace(partial, path)              # never play a half-written file
         clips = self._cached()
         if len(clips) > KEEP_CLIPS:
@@ -317,6 +371,21 @@ class Music:
                 except OSError:
                     pass
         return path
+
+    def _at_volume(self, path: str) -> str:
+        """The file to actually hand the player, quietened if need be."""
+        volume = self.volume
+        if volume >= 0.995:
+            return path
+        target = os.path.join(self.cache_dir, "playing.wav")
+        try:
+            # Written aside and moved into place, so a player still finishing
+            # with the old file keeps reading the file it opened.
+            scale_wav(path, target + ".part", volume)
+            os.replace(target + ".part", target)
+            return target
+        except (OSError, wave.Error, MemoryError):
+            return path
 
     def _play(self, path: str) -> None:
         program, args = self.player
@@ -371,17 +440,21 @@ class Music:
                     return
                 continue
             last = random.choice(choices)
-            self._play(last)
+            if self.volume <= 0.001:          # silent: idle instead of playing
+                if self._stop.wait(0.5):
+                    return
+                continue
+            self._play(self._at_volume(last))
 
 
 def _render_to_file(argv) -> int:
-    """`python3 music.py render <path> <seconds> <seed> <volume>`"""
+    """`python3 music.py render <path> <seconds> <seed> <peak>`"""
     try:
-        path, seconds, seed, volume = argv[0], float(argv[1]), int(argv[2]), float(argv[3])
+        path, seconds, seed, peak = argv[0], float(argv[1]), int(argv[2]), float(argv[3])
     except (IndexError, ValueError):
-        sys.stderr.write("usage: music.py render <path> <seconds> <seed> <volume>\n")
+        sys.stderr.write("usage: music.py render <path> <seconds> <seed> <peak>\n")
         return 2
-    write_wav(path, generate(seconds, seed, volume))
+    write_wav(path, generate(seconds, seed, peak))
     return 0
 
 

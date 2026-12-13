@@ -42,6 +42,15 @@ EXTRA_TOOLS = (
     ("boxfill", "Solid box", "n"),
 )
 TOOLS = BASIC_TOOLS + EXTRA_TOOLS
+
+# Sound -> How loud. Kept to a few steps rather than a slider: it is one
+# click from the menu, and there is no sensible use for 41% of the way up.
+MUSIC_LEVELS = (
+    ("Very quiet", 0.25),
+    ("Quiet", 0.40),
+    ("Medium", 0.55),
+    ("Louder", 0.80),
+)
 EXTRA_KEYS = tuple(key for key, _label, _hotkey in EXTRA_TOOLS)
 
 
@@ -65,8 +74,9 @@ class BlockShop:
         self.mirror_y = tk.BooleanVar(value=False)
         self.show_grid = tk.BooleanVar(value=True)
         self.controller_on = tk.BooleanVar(value=use_controller)
-        self.music = tunes.Music()
+        self.music = tunes.Music(volume=tunes.load_volume())
         self.music_on = tk.BooleanVar(value=False)
+        self.music_volume = tk.DoubleVar(value=self.music.volume)
 
         theme.pick_fonts()
         # Measure the screen before anything is built, so every piece
@@ -191,6 +201,12 @@ class BlockShop:
         sound_menu.add_checkbutton(
             label="Background music", variable=self.music_on,
             command=self.toggle_music)
+        volume_menu = tk.Menu(sound_menu, tearoff=0)
+        for label, level in MUSIC_LEVELS:
+            volume_menu.add_radiobutton(
+                label=label, value=level, variable=self.music_volume,
+                command=self.change_music_volume)
+        sound_menu.add_cascade(label="How loud", menu=volume_menu)
         bar.add_cascade(label="Sound", menu=sound_menu)
 
         pad_menu = tk.Menu(bar, tearoff=0)
@@ -864,6 +880,16 @@ class BlockShop:
             self.music_on.set(False)
             self.say(self.music.why_unavailable())
 
+    def change_music_volume(self):
+        """Sound -> How loud. Heard on the next clip, which starts now."""
+        level = self.music_volume.get()
+        self.music.set_volume(level)
+        tunes.save_preference(self.music_on.get(), volume=level)
+        for label, value in MUSIC_LEVELS:
+            if abs(value - level) < 1e-6:
+                self.say("Music volume: %s." % label.lower())
+                break
+
     def toggle_music(self):
         """Menu -> Sound -> Background music."""
         if self.music_on.get():
@@ -877,7 +903,7 @@ class BlockShop:
         else:
             self.music.stop()
             self.say("Music off.")
-        tunes.save_preference(self.music_on.get())
+        tunes.save_preference(self.music_on.get(), volume=self.music_volume.get())
 
     def quit(self):
         if not self.maybe_discard():
@@ -1381,7 +1407,7 @@ THE 3-D BLOCK
 MUSIC
   Sound -> Background music turns on quiet music for painting to.
   The app makes it up itself, a new piece each time, so it never
-  repeats. It remembers whether you left it on.
+  repeats. Sound -> How loud sets the level. It remembers both.
 
 A PRO CONTROLLER
   Plug one in, or pair it over Bluetooth, and it just works.

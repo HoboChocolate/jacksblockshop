@@ -3,6 +3,7 @@
 Run them with:   python3 -m unittest discover -s tests
 """
 
+import array
 import os
 import struct
 import sys
@@ -347,6 +348,60 @@ class TestMusic(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("{not json")
         self.assertFalse(music.load_preference(path))
+
+    def test_volume_setting_round_trip(self):
+        path = os.path.join(tempfile.mkdtemp(), "music.json")
+        self.assertEqual(music.load_volume(path), music.DEFAULT_VOLUME)
+        music.save_preference(True, path, volume=0.25)
+        self.assertEqual(music.load_volume(path), 0.25)
+        music.save_preference(False, path)        # switch only: volume stays
+        self.assertEqual(music.load_volume(path), 0.25)
+        self.assertFalse(music.load_preference(path))
+
+    def test_volume_is_clamped_and_survives_rubbish(self):
+        path = os.path.join(tempfile.mkdtemp(), "music.json")
+        music.save_preference(True, path, volume=9.0)
+        self.assertEqual(music.load_volume(path), 1.0)
+        music.save_preference(True, path, volume=-3.0)
+        self.assertEqual(music.load_volume(path), 0.0)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write('{"volume": "loud"}')
+        self.assertEqual(music.load_volume(path), music.DEFAULT_VOLUME)
+
+    def test_scaling_a_clip_keeps_its_shape(self):
+        folder = tempfile.mkdtemp()
+        loud = os.path.join(folder, "loud.wav")
+        soft = os.path.join(folder, "soft.wav")
+        clip = music.generate(1.0, seed=2)
+        music.write_wav(loud, clip)
+        music.scale_wav(loud, soft, 0.25)
+        with wave.open(soft, "rb") as handle:
+            self.assertEqual(handle.getnframes(), len(clip))
+            self.assertEqual(handle.getframerate(), music.RATE)
+            quiet = array.array("h")
+            quiet.frombytes(handle.readframes(handle.getnframes()))
+        self.assertAlmostEqual(max(abs(v) for v in quiet) / max(abs(v) for v in clip),
+                               0.25, places=2)
+
+    def test_volume_is_clamped_on_the_player_too(self):
+        player = music.Music(cache_dir=tempfile.mkdtemp(), volume=4.0)
+        self.assertEqual(player.volume, 1.0)
+        player.set_volume(-1.0)
+        self.assertEqual(player.volume, 0.0)
+        player.set_volume(0.4)
+        self.assertAlmostEqual(player.volume, 0.4)
+
+    def test_clips_render_at_a_fixed_level_not_the_playback_volume(self):
+        # Volume is applied when a clip is played, not when it is made, so
+        # changing it never means rendering anything again. The soft limiter
+        # and the fades pull the final peak below the figure asked for, so
+        # what matters is that it lands near the ceiling and tracks the
+        # reference, not that it hits it exactly.
+        loud = max(abs(v) for v in music.generate(8.0, seed=6))
+        self.assertGreater(loud / 32767, 0.5)
+        self.assertLessEqual(loud / 32767, 0.93)      # tanh ceiling
+        half = max(abs(v) for v in music.generate(8.0, seed=6, peak=music.REFERENCE_PEAK / 2))
+        self.assertLess(half, loud)
 
     def test_player_lookup_is_a_pair_or_nothing(self):
         found = music.find_player()
