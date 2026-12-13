@@ -205,17 +205,8 @@ class BlockShop:
         tk.Label(titles, text=APP_SUBTITLE, font=theme.F_SUB, bg=theme.PAPER,
                  fg=theme.FOIL_DEEP).pack(side="left", padx=(theme.scaled(8), 0), pady=(theme.scaled(10), 0))
 
-        name_box = tk.Frame(header, bg=theme.PAPER)
-        name_box.pack(side="right")
-        tk.Label(name_box, text="Block name", font=theme.F_SMALL, bg=theme.PAPER,
-                 fg=theme.INK_SOFT).pack(anchor="e")
-        self.name_entry = tk.Entry(name_box, font=(theme.FONT, 12), width=22,
-                                   relief="flat", bg=theme.PAPER, fg=theme.INK,
-                                   highlightthickness=1,
-                                   highlightbackground=theme.PANEL_EDGE)
-        self.name_entry.pack()
-        self.name_entry.insert(0, self.block.name)
-        self.name_entry.bind("<KeyRelease>", self._name_changed)
+        # The block's name now lives under the 3-D block, next to the
+        # buttons that use it, rather than up here away from everything.
 
     def _build_body(self):
         self.root.columnconfigure(1, weight=1)
@@ -302,8 +293,21 @@ class BlockShop:
         self.cube = CubeView(right, self.block, size=theme.scaled(296, 150))
         self.cube.pack()
         chip_width = theme.scaled(310, 150)
+
+        name_box = tk.Frame(right, bg=theme.PAPER)
+        name_box.pack(fill="x", pady=(theme.scaled(12), 0))
+        tk.Label(name_box, text="Block name", font=theme.F_SMALL, bg=theme.PAPER,
+                 fg=theme.INK_SOFT).pack(anchor="w")
+        self.name_entry = tk.Entry(name_box, font=(theme.FONT, 12),
+                                   relief="flat", bg=theme.PAPER, fg=theme.INK,
+                                   highlightthickness=1,
+                                   highlightbackground=theme.PANEL_EDGE)
+        self.name_entry.pack(fill="x", ipady=theme.scaled(3))
+        self.name_entry.insert(0, self.block.name)
+        self.name_entry.bind("<KeyRelease>", self._name_changed)
+
         theme.Chip(right, "Put it in Minecraft\u2026", self.export_pack,
-                   kind="solid", min_width=chip_width).pack(pady=(theme.scaled(12), theme.scaled(6)))
+                   kind="solid", min_width=chip_width).pack(pady=(theme.scaled(10), theme.scaled(6)))
         theme.Chip(right, "Block details\u2026", self.edit_attributes,
                    min_width=chip_width).pack()
 
