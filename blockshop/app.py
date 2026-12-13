@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import APP_NAME, APP_SUBTITLE, __version__
 from . import controller as pad
-from . import mcassets, mcexport, pngio, theme
+from . import mcassets, mcexport, music as tunes, pngio, theme
 from .cubeview import CubeView
 from .facestrip import FaceStrip
 from .model import (
@@ -65,6 +65,8 @@ class BlockShop:
         self.mirror_y = tk.BooleanVar(value=False)
         self.show_grid = tk.BooleanVar(value=True)
         self.controller_on = tk.BooleanVar(value=use_controller)
+        self.music = tunes.Music()
+        self.music_on = tk.BooleanVar(value=False)
 
         theme.pick_fonts()
         # Measure the screen before anything is built, so every piece
@@ -92,6 +94,12 @@ class BlockShop:
         if use_controller:
             self.controller.start()
         self.root.after(30, self._pad_tick)
+
+        # Switched on last time? Start it once the window is up, so the
+        # first render never delays the app appearing.
+        if tunes.load_preference() and self.music.available():
+            self.music_on.set(True)
+            self.root.after(600, self._music_begin)
 
         root.protocol("WM_DELETE_WINDOW", self.quit)
         self._open_no_bigger_than_the_screen()
@@ -178,6 +186,12 @@ class BlockShop:
         block_menu = tk.Menu(bar, tearoff=0)
         block_menu.add_command(label="Block details...", command=self.edit_attributes)
         bar.add_cascade(label="Block", menu=block_menu)
+
+        sound_menu = tk.Menu(bar, tearoff=0)
+        sound_menu.add_checkbutton(
+            label="Background music", variable=self.music_on,
+            command=self.toggle_music)
+        bar.add_cascade(label="Sound", menu=sound_menu)
 
         pad_menu = tk.Menu(bar, tearoff=0)
         pad_menu.add_checkbutton(
@@ -843,10 +857,33 @@ class BlockShop:
             parent=self.root,
         )
 
+    # -- background music -------------------------------------------------
+    def _music_begin(self):
+        """Start playing, and say so only if it could not."""
+        if not self.music.start():
+            self.music_on.set(False)
+            self.say(self.music.why_unavailable())
+
+    def toggle_music(self):
+        """Menu -> Sound -> Background music."""
+        if self.music_on.get():
+            if not self.music.available():
+                self.music_on.set(False)
+                self.say(self.music.why_unavailable())
+                return
+            self._music_begin()
+            if self.music_on.get():
+                self.say("Music on. It makes up a new piece as it goes.")
+        else:
+            self.music.stop()
+            self.say("Music off.")
+        tunes.save_preference(self.music_on.get())
+
     def quit(self):
         if not self.maybe_discard():
             return
         self.controller.stop()
+        self.music.stop()
         self.root.destroy()
 
 
@@ -1340,6 +1377,11 @@ THE SIX SIDES
 THE 3-D BLOCK
   Drag it to turn it. Scroll to zoom. "Spin it" makes it rotate by itself.
   The sides are shaded the same way Minecraft shades them.
+
+MUSIC
+  Sound -> Background music turns on quiet music for painting to.
+  The app makes it up itself, a new piece each time, so it never
+  repeats. It remembers whether you left it on.
 
 A PRO CONTROLLER
   Plug one in, or pair it over Bluetooth, and it just works.

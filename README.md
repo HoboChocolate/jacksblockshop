@@ -29,6 +29,10 @@ texture, so what you draw *is* what the game shows — no blurring, no surprises
   `~/.minecraft/resourcepacks`. No mods needed.
 - **Nintendo Switch Pro Controller support**, read directly from
   `/dev/input/js0`.
+- **Background music the app makes up itself**, under *Sound → Background
+  music*. Nothing is shipped and nothing is licensed: it synthesises a quiet
+  ambient piece with `math` and `wave`, a new one every time, so there is no
+  short loop to get sick of.
 
 ## Running it
 
@@ -121,11 +125,12 @@ blockshop/
   palette.py             colours
   cubeview.py            the spinning 3‑D block
   controller.py          reading /dev/input/js0
+  music.py               making up the background music
   mcexport.py            building the resource pack
   mcassets.py            borrowing textures from the installed Minecraft
   app.py                 the window, the menus and the dialogs
   theme.py               shared colours and fonts
-tests/test_core.py       37 tests for everything that is not a widget
+tests/test_core.py       48 tests for everything that is not a widget
 blocks/                  where saved blocks go
 ```
 

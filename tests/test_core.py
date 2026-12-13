@@ -8,12 +8,13 @@ import struct
 import sys
 import tempfile
 import unittest
+import wave
 import zipfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from blockshop import controller, cube, mcexport, pngio  # noqa: E402
+from blockshop import controller, cube, mcexport, music, pngio  # noqa: E402
 from blockshop.model import (  # noqa: E402
     FACES,
     GRID,
@@ -295,6 +296,70 @@ class TestCube(unittest.TestCase):
         block.face("up").fill_all("#ff0000")
         for coords, _colour in cube.project_quads(block, 0, 89, 100, 150, 150):
             self.assertEqual(len(coords), 8)
+
+
+class TestMusic(unittest.TestCase):
+    """The synthesis only. Playing needs a sound card, so it is left alone."""
+
+    def test_clip_is_the_length_asked_for(self):
+        clip = music.generate(2.0, seed=1)
+        self.assertEqual(len(clip), int(2.0 * music.RATE))
+
+    def test_same_seed_same_music(self):
+        self.assertEqual(music.generate(2.0, seed=42), music.generate(2.0, seed=42))
+        self.assertNotEqual(music.generate(2.0, seed=42), music.generate(2.0, seed=43))
+
+    def test_never_clips_and_stays_quiet(self):
+        clip = music.generate(3.0, seed=7)
+        peak = max(abs(v) for v in clip)
+        self.assertLess(peak, 32767)                 # no hard clipping
+        self.assertGreater(peak, 2000)               # but not silence either
+
+    def test_fades_in_and_out_so_clips_can_follow_each_other(self):
+        clip = music.generate(3.0, seed=9)
+        edge = int(0.01 * music.RATE)
+        middle = len(clip) // 2
+        loudest_middle = max(abs(v) for v in clip[middle:middle + edge * 4]) or 1
+        self.assertLess(max(abs(v) for v in clip[:edge]), loudest_middle)
+        self.assertLess(max(abs(v) for v in clip[-edge:]), loudest_middle)
+
+    def test_wav_round_trip(self):
+        folder = tempfile.mkdtemp()
+        path = os.path.join(folder, "clip.wav")
+        clip = music.generate(1.0, seed=3)
+        music.write_wav(path, clip)
+        with wave.open(path, "rb") as handle:
+            self.assertEqual(handle.getnchannels(), 1)
+            self.assertEqual(handle.getsampwidth(), 2)
+            self.assertEqual(handle.getframerate(), music.RATE)
+            self.assertEqual(handle.getnframes(), len(clip))
+
+    def test_preference_round_trip(self):
+        path = os.path.join(tempfile.mkdtemp(), "music.json")
+        self.assertFalse(music.load_preference(path))   # nothing saved yet
+        self.assertTrue(music.save_preference(True, path))
+        self.assertTrue(music.load_preference(path))
+        music.save_preference(False, path)
+        self.assertFalse(music.load_preference(path))
+
+    def test_broken_settings_file_does_not_raise(self):
+        path = os.path.join(tempfile.mkdtemp(), "music.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("{not json")
+        self.assertFalse(music.load_preference(path))
+
+    def test_player_lookup_is_a_pair_or_nothing(self):
+        found = music.find_player()
+        if found is not None:
+            program, args = found
+            self.assertTrue(os.path.isabs(program))
+            self.assertIsInstance(args, tuple)
+
+    def test_switching_off_when_never_started_is_harmless(self):
+        player = music.Music(cache_dir=tempfile.mkdtemp())
+        self.assertFalse(player.is_playing())
+        player.stop()
+        self.assertFalse(player.is_playing())
 
 
 class TestExport(unittest.TestCase):
