@@ -161,3 +161,9 @@ squares have no outline. Full detail, all the time, and nothing to switch.
 ---
 
 Made by Jack and Dad, with Claude.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Not affiliated with, endorsed by or associated with Mojang or Microsoft. Minecraft is their trademark. This app reads the textures from the copy of Minecraft you already have installed; it ships none of them.
